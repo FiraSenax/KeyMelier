@@ -10,7 +10,7 @@ dependencies = [
   "cryptography==50.0.2",
   "pyOpenSSL==26.4.0",
   "keyring==25.7.0",
-  "zxing-cpp==3.1.1",
+  "zxing-cpp==3.2.0.post1",
   "pillow==13.0.0",
   # One upstream pin keeps Essentials, Addons and Shiboken at the same version.
   # Linux: Qt web view (LGPL, self-contained in the AppImage)
@@ -27,14 +27,14 @@ build = [
     # zxing-cpp is rebuilt with these exact inputs; no opaque nanobind wheel copy.
     "nanobind==3.1.0",
     "scikit-build-core==1.1.2",
-    "cmake==4.4.4",
+    "cmake==4.4.5",
     "ninja==1.13.2",
     "wheel==0.48.0",
 ]
 quality = [
-    "ruff==0.17.4",
+    "ruff==0.17.6",
     "PyYAML==6.0.3",
-    "uv==0.13.7",
+    "uv==0.13.10",
 ]
 
 # Correctness checks, without imposing a bulk formatting rewrite.
