@@ -419,23 +419,67 @@ The stable channel remained at 1.8.8.
 |---|---|---|
 | Signed Mac app, prolonged USB polling | Failed | After about 30 minutes in a separate stateless profile with a PQC Beta and a Nano, both keys appeared disconnected. Both were still enumerated in the USB registry. The app's scanner was waiting in `IOHIDDeviceOpen` and the registry attributed 2,038 `IOHIDLibUserClient` instances to its process. A separate FIDO open failed. Terminating the test process released the clients. A fresh process detected both devices before any physical reconnect. |
 | Signed Mac app, reader views after restart | Passed | On the selected beta the app reported 154 free passkey slots. PIV showed all four primary slots empty, OpenPGP reported version 3.4, the OATH list was empty and both OTP slot states rendered. No applet modification was requested. |
-| Signed Mac app, FIDO2 function test | Incomplete | The beta was selectable after restart and after reconnect. All six algorithms were reported. The first ML-DSA-44 registration was declined after waiting for a touch. This attempt reached neither sign-in nor signature verification. |
-| macOS HID resource comparison | Passed for the source fix | In separate processes, 32 open/close cycles on the beta left 32 native clients with the transport used by RC4 and zero with the corrected transport. Neither run requested a touch or a PIN. |
-| Repeated FIDO reads | Passed for the source fix | Each cycle enumerated the same beta, performed CTAPHID INIT, checked the AAGUID and six-entry algorithm list with getInfo, then closed the device. The previous transport left 32 clients after 32 cycles. With the fix, all 2,048 reads succeeded. The client count was zero at 128, 512, 1,024, 1,536 and 2,048 cycles. This accelerated test covered the transport in a separate process. |
+| Signed Mac app, ML-DSA-44 registration | Failed | The beta was selectable after restart and after reconnect. All six algorithms were reported. The first ML-DSA-44 registration was declined after waiting for a touch. |
+| Signed Mac app, ML-DSA-44 sign-in and signature verification | Not tested | The declined registration ended the test before these steps. |
+| Signed Mac app, ML-DSA-65 and ML-DSA-87 function tests | Not tested | Selection was available. Neither algorithm was exercised in this package. |
+| RC4 packages on Windows and Linux with the beta | Not tested | Hardware checks remain open on both platforms. |
+| Source fix, macOS HID resource comparison | Passed | In separate processes, 32 open/close cycles on the beta left 32 native clients with the transport used by RC4 and zero with the corrected transport. Neither run requested a touch or a PIN. |
+| Source fix, repeated FIDO reads | Passed | Each cycle enumerated the same beta, performed CTAPHID INIT, checked the AAGUID and six-entry algorithm list with getInfo, then closed the device. The previous transport left 32 clients after 32 cycles. With the fix, all 2,048 reads succeeded. The client count was zero at 128, 512, 1,024, 1,536 and 2,048 cycles. This accelerated test covered the transport in a separate process. |
 
-To reproduce the lifetime check on macOS, use a separate test profile with
-the physical key connected. Count `IOHIDLibUserClient` objects with the test
-process's PID as `IOUserClientCreator` using `ioreg -r -c IOHIDLibUserClient -l`.
-Compare counts after completed operations while that process is still alive.
-Use a single scanner for repeated `getInfo` reads. A concurrent scanner
-caused a CTAPHID nonce mismatch during an earlier measurement. The source fix
-is separate from the published RC4 binaries.
+### First Mac package of the resource fix
+
+The ad-hoc [PR build at f0b6192](https://github.com/FiraSenax/KeyMelier/actions/runs/47654290798)
+ran in a separate profile with the same two keys. Its archive digest and build
+commit matched the CI artifact. All 66 packaged startup checks passed.
+
+| Test | Result | Observation |
+|---|---|---|
+| Initial detection and attestation signature | Passed | The beta appeared alongside the Nano. Its FIDO view listed the six algorithms and verified the packed attestation signature, request binding and AAGUID consistency. |
+| Manufacturer trust chain | Not tested | The app could not establish the chain because the beta AAGUID was absent from MDS3. |
+| HID client accumulation | Passed | Across 409 samples at 5-second intervals over 34 minutes, the process owned 0 to 2 clients. In a separate 2-minute comparison the RC4 count rose from 501 to 717. These counts include connections in use. |
+| Continued availability of the beta | Failed | After about 18 minutes the beta appeared only in history, with the Nano still displayed. Both registry entries remained present. A separate single-attempt INIT probe received CHANNEL_BUSY while the app was running. The app retained a single client for the beta and the scanner thread was waiting during channel initialization. The underlying cause of the busy response remains open. |
+| Bounded INIT in the subsequent source fix | Passed | The revised source returned DeviceBusy in 0.23 s on the same beta and released its client, both with the PR app running and immediately after it exited. A standalone single-attempt INIT also returned CHANNEL_BUSY immediately after exit. About 12 seconds later INIT and getInfo succeeded on the same USB connection. No replug was observed. Automatic recovery in the revised app remains to be verified. |
+| Documented probe with the revised source | Passed | After the beta recovered, the commands below reproduced 32 retained clients after 32 reads with the RC4 tag (exit 1). The revised source completed 2,048 reads with all six expected algorithm IDs on every read and zero clients at every checkpoint (exit 0). No other scanner was running. |
+
+### Repeat the read-only macOS test
+
+Connect the PQC Beta as the only FIDO device with USB ID `1050:0407`.
+Quit KeyMelier and other FIDO scanners before starting. A concurrent scanner
+caused a CTAPHID nonce mismatch during an earlier run. The probe checks the
+connection path, model AAGUID and algorithm IDs on every read. It performs
+CTAPHID INIT and getInfo without requesting a PIN or a touch. It counts
+`IOHIDLibUserClient` entries belonging to its own PID in `ioreg`, first while
+the device is open to check that the measurement works, then after closes.
+
+From the repository root in the project's [Python environment](TESTING.md),
+run the corrected transport through 2,048 cycles. The count should return to
+its initial value at every checkpoint and the command should exit with 0.
+
+```sh
+python tools/check_macos_hid_lifetime.py --cycles 2048
+```
+
+For comparison, run the same probe against the source in the published RC4
+tag using the same dependencies. The following commands create a temporary
+copy without changing the checkout. On the affected Mac the RC4 probe reports
+32 clients after 32 reads and exits with 1. The clients disappear when the
+process exits. The published RC4 binaries are unchanged.
+
+```sh
+baseline=$(mktemp -d)
+git archive v1.8.9-rc.4 keymelier_core | tar -x -C "$baseline"
+mkdir "$baseline/tools"
+cp tools/check_macos_hid_lifetime.py "$baseline/tools/"
+python "$baseline/tools/check_macos_hid_lifetime.py" --cycles 32
+```
 
 ## Matrix
 
 | Operating system + version | KeyMelier (version/commit) | Key model | Firmware | Detection | Read functions | Cancel + reconnect | Result | Date, notes |
 |---|---|---|---|---|---|---|---|---|
-| macOS 27.2.1, arm64 | 1.8.9-rc.4 signed / c7e4224 | YubiKey PQC Beta alongside YubiKey Nano | 6.0.0.beta.0 | Passed after restart | Failed after prolonged polling | Not tested during operation | Failed for continuous use | 2026-12-06 – With two keys attached the signed app accumulated 2,038 native HID clients and lost both connections. Quitting and reopening restored detection. The first ML-DSA-44 registration was declined. Signature verification in the signed package remains open. |
+| macOS 27.2.1, arm64 | 1.8.9-rc.4 signed / c7e4224 | YubiKey PQC Beta alongside YubiKey Nano | 6.0.0.beta.0 | Failed | Not tested | Not tested | Failed | 2026-12-06 – After initial detection the signed app accumulated 2,038 native HID clients and lost both connections. Relaunching restored detection. PIV, OATH, OTP and OpenPGP views loaded. The full PIN-assisted read remains open. The first ML-DSA-44 registration was declined before sign-in. ML-DSA signature verification in the signed package remains open. |
+| Windows | 1.8.9-rc.4 signed / c7e4224 | YubiKey PQC Beta | 6.0.0.beta.0 | Not tested | Not tested | Not tested | Not tested | Physical key tests in the signed Windows package are pending. |
+| Linux | 1.8.9-rc.4 AppImage / c7e4224 | YubiKey PQC Beta | 6.0.0.beta.0 | Not tested | Not tested | Not tested | Not tested | Physical key tests in both release AppImages are pending. |
 | macOS 27.2.1, arm64 | 1.8.9 source / 358e870 + PQC changes | YubiKey PQC Beta | 6.0.0.beta.0 | Passed | Passed for FIDO2, PIV, OATH, OpenPGP and OTP status on the second port. | Not tested | Passed for PQC workflows over USB | 2026-12-06 – ML-DSA-44/65/87 in FIDO2, Chrome and PIV. ML-KEM-512/768/1024 in PIV with the standalone Yubico SDK. KeyMelier read and exported all six PIV certificate types. Verified cleanup of test passkeys and slot 95. Manufacturer trust chain and signed package Not tested. The first USB port returned an OTP permission error and later a CCID power-on error. The cause remains unresolved. The second port passed both OTP status paths. |
 | macOS 27.2.1, Apple M1 | 1.8.9-rc.3 / 9f22b78a97339e7bc6e1acad0a1a05942100b90d | YubiKey 5 Series with NFC (Consumer Profile) | 5.8.0 | Passed (owner app observation) | Passed (settings unlock, separate Read key unlock, then Passkeys without further PIN or error) | Not tested on RC3 | Passed (read-after-settings workflow only; partial coverage) | 2026-11-15 – owner performed the sequence with only this key connected, within five minutes. Installed app metadata independently verified. No setting changed; no PIN/account data recorded. Earlier RC2 ambiguity remains historical; other lifecycle/UV workflows are separate. |
 | macOS 27.2.1, Apple M1 | 1.8.9-rc.3 / 9f22b78a97339e7bc6e1acad0a1a05942100b90d | FEITIAN K33 (owner identified), USB 096e:0866 | Not confirmed | Passed (owner app observation) | Passed (Read key with PIN, then Passkeys: 0 stored / 128 free, no error) | Not tested | Passed (installed empty-store workflow only; partial coverage) | 2026-11-15 – owner observation in installed signed RC3; app build metadata independently verified. No PIN/account data recorded. Other key functions and lifecycle cases remain separate. |

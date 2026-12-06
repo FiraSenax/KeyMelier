@@ -1,6 +1,8 @@
 """Test scanner transport ownership at the native API boundary without USB."""
 import sys
+import threading
 import unittest
+from collections import deque
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch, sentinel
 
@@ -10,11 +12,78 @@ from keymelier_core import scanner
 class OtherTransportTests(unittest.TestCase):
     def test_non_mac_platform_keeps_default_transport(self):
         # Import the native backend before patching the platform.
-        with patch('fido2.hid.open_connection', return_value=sentinel.connection) as original:
-            for platform in ('win32', 'linux'):
-                with patch.object(scanner, 'sys', SimpleNamespace(platform=platform)):
-                    self.assertIs(scanner._open_connection(sentinel.descriptor), sentinel.connection)
-            self.assertEqual(original.call_args_list, [call(sentinel.descriptor)] * 2)
+        from fido2.hid import open_connection, CtapHidDevice
+        for platform in ('win32', 'linux'):
+            with patch.object(scanner, 'sys', SimpleNamespace(platform=platform)):
+                self.assertEqual(scanner._hid_backend(), (open_connection, CtapHidDevice))
+
+
+class PacketPeer:
+    """Single-packet INIT and ping responses for the actual FIDO HID parser."""
+
+    def __init__(self, *answers):
+        self.answers = deque(answers)
+        self.sent = []
+
+    def write_packet(self, data):
+        self.sent.append(data)
+
+    def read_packet(self):
+        from fido2.ctap import CtapError
+        from fido2.hid import CTAPHID
+        packet = self.sent[-1]
+        answer = self.answers.popleft()  # An extra retry must fail the test.
+        if isinstance(answer, CtapError.ERR):
+            return packet[:4] + bytes([0x80 | CTAPHID.ERROR, 0, 1, answer])
+        if answer == 'echo':
+            return packet
+        nonce = packet[7:15]
+        if answer == 'wrong nonce':
+            nonce = bytes(b ^ 0xff for b in nonce)
+        reply = nonce + bytes.fromhex('0000002a 02 06 00 00 04')
+        return packet[:5] + len(reply).to_bytes(2, 'big') + reply
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS FIDO2 bindings')
+class MacChannelTests(unittest.TestCase):
+    def setUp(self):
+        from fido2.ctap import CtapError
+        self.busy = CtapError.ERR.CHANNEL_BUSY
+        self.descriptor = SimpleNamespace(path='123', report_size_out=64)
+
+    def open(self, peer):
+        _, device = scanner._hid_backend()
+        return device(self.descriptor, peer)
+
+    def test_transient_busy_keeps_protocol_retries(self):
+        peer = PacketPeer(self.busy, self.busy, 'ok')
+        self.assertEqual(self.open(peer).device_version, (6, 0, 0))
+        self.assertEqual(peer.sent, [peer.sent[0]] * 3)
+
+    def test_persistent_busy_releases_connection_before_another_init(self):
+        from fido2.hid import CTAPHID
+        peer = PacketPeer(*([self.busy] * 3))
+        peer.close = Mock()
+        with patch('keymelier_core.macos_hid.MacConnection', return_value=peer):
+            with self.assertRaises(scanner.DeviceBusy):
+                with scanner._hid_device(self.descriptor):
+                    self.fail('channel is still busy')
+        peer.close.assert_called_once_with()
+        self.assertEqual([p[4] for p in peer.sent], [0x80 | CTAPHID.INIT] * 3)
+
+    def test_nonce_and_other_errors_keep_original_checks(self):
+        from fido2.ctap import CtapError
+        from fido2.hid import ConnectionFailure
+        with self.assertRaises(ConnectionFailure):
+            self.open(PacketPeer('wrong nonce'))
+        with self.assertRaises(CtapError) as caught:
+            self.open(PacketPeer(CtapError.ERR.INVALID_COMMAND))
+        self.assertEqual(caught.exception.code, CtapError.ERR.INVALID_COMMAND)
+
+    def test_established_channel_retains_default_busy_handling(self):
+        peer = PacketPeer('ok', self.busy, self.busy, self.busy, 'echo')
+        self.assertEqual(self.open(peer).ping(b'test'), b'test')
+        self.assertEqual(len(peer.sent), 5)
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS FIDO2 bindings')
@@ -34,7 +103,8 @@ class MacTransportTests(unittest.TestCase):
         self.api.IOHIDDeviceClose.return_value = 0
 
     def open(self):
-        return scanner._open_connection(self.descriptor)
+        connect, _ = scanner._hid_backend()
+        return connect(self.descriptor)
 
     def assert_released(self):
         self.api.IOObjectRelease.assert_called_once_with(1984)
@@ -44,7 +114,7 @@ class MacTransportTests(unittest.TestCase):
             call.IOHIDDeviceClose(sentinel.handle, 0), call.CFRelease(sentinel.handle)])
 
     def test_scanner_owns_handle_and_callbacks_until_session_exit(self):
-        with patch('fido2.hid.CtapHidDevice', side_effect=lambda d, c: c):
+        with patch('keymelier_core.macos_hid.MacDevice', side_effect=lambda d, c: c):
             with scanner._hid_device(self.descriptor) as connection:
                 self.assertEqual(self.api.mock_calls[:5], [
                     call.IORegistryEntryIDMatching(12345678901),
@@ -120,8 +190,63 @@ class MacTransportTests(unittest.TestCase):
 
     def test_init_failure_releases_native_resources(self):
         self.api.IOHIDDeviceClose.side_effect = OSError('disconnected')
-        with patch('fido2.hid.CtapHidDevice', side_effect=ValueError('handshake')):
+        with patch('keymelier_core.macos_hid.MacDevice', side_effect=ValueError('handshake')):
             with self.assertRaisesRegex(ValueError, 'handshake'):
                 with scanner._hid_device(self.descriptor):
                     self.fail('must not yield')
         self.assert_released()
+
+    def exercise_read_thread(self, *, remove):
+        from keymelier_core.macos_hid import macos
+        api = self.api
+        workers, worker_alive_at_close = [], []
+        api.CFRunLoopGetCurrent.return_value = sentinel.loop
+
+        def dispatch(*_):
+            workers.append(threading.current_thread())
+            # Invoke the actual registered ctypes callbacks in python-fido2's
+            # worker. Only CoreFoundation and IOKit are replaced here.
+            if remove:
+                _, callback, context = api.IOHIDDeviceRegisterRemovalCallback.call_args.args
+                callback(context.value, 0, None)
+                return macos.K_CF_RUN_LOOP_RUN_STOPPED
+            _, buffer, _, callback, context = api.IOHIDDeviceRegisterInputReportCallback.call_args.args
+            buffer[:2] = b'hi'
+            callback(context.value, 0, None, 0, 0, buffer, 2)
+            return macos.K_CF_RUN_LOOP_RUN_HANDLED_SOURCE
+
+        api.CFRunLoopRunInMode.side_effect = dispatch
+        api.IOHIDDeviceClose.side_effect = lambda *_: worker_alive_at_close.append(workers[0].is_alive())
+        with patch('keymelier_core.macos_hid.MacDevice', side_effect=lambda d, c: c):
+            with scanner._hid_device(self.descriptor) as connection:
+                self.assertTrue(connection.read_queue.empty())
+                if remove:
+                    with self.assertLogs('fido2.hid.macos', level='ERROR'), self.assertRaises(OSError):
+                        connection.read_packet()
+                    api.CFRunLoopStop.assert_called_once_with(sentinel.loop)
+                else:
+                    self.assertEqual(connection.read_packet(), b'hi')
+                    api.CFRunLoopStop.assert_not_called()
+                worker, = workers
+                self.assertIsNot(worker, threading.current_thread())
+                self.assertFalse(worker.is_alive())
+                loop_args = (sentinel.handle, sentinel.loop, macos.K_CF_RUNLOOP_DEFAULT_MODE)
+                api.IOHIDDeviceScheduleWithRunLoop.assert_called_once_with(*loop_args)
+                api.IOHIDDeviceUnscheduleFromRunLoop.assert_called_once_with(*loop_args)
+                self.assertEqual(api.IOHIDDeviceRegisterRemovalCallback.call_count, 1)
+                self.assertEqual(api.IOHIDDeviceRegisterInputReportCallback.call_count, 1)
+                api.IOHIDDeviceClose.assert_not_called()
+                api.CFRelease.assert_not_called()
+        register, unregister = api.IOHIDDeviceRegisterRemovalCallback.call_args_list
+        self.assertEqual(register.args[:2], (sentinel.handle, macos.REMOVAL_CALLBACK))
+        self.assertIs(register.args[2].value, connection)
+        self.assertEqual(unregister.args[:2], (sentinel.handle, None))
+        self.assertIs(unregister.args[2].value, register.args[2].value)
+        self.assertEqual(worker_alive_at_close, [False])
+        self.assert_released()
+
+    def test_report_received_in_active_read_loop(self):
+        self.exercise_read_thread(remove=False)
+
+    def test_device_removed_in_active_read_loop(self):
+        self.exercise_read_thread(remove=True)

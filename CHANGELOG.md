@@ -5,6 +5,11 @@
 - Release the native macOS HID device and its registry service after each FIDO
   scan and operation. RC4 could lose both connected keys after prolonged
   polling. Quitting and reopening the app restored access in the observed run.
+- Keep scanning other keys when a macOS device repeatedly reports a busy
+  channel during FIDO initialization. Report busy after three such replies.
+  Allow progressively longer pauses between polls of that device, up to
+  16 seconds, while it stays busy. Opening a session still requires fresh
+  identity checks.
 
 ## 1.8.9 — 2026-12-06
 
