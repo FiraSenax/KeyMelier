@@ -7,7 +7,7 @@
 RC4 adds PQC function tests and preview smart card support to the 1.8.9
 management fixes. Hardware acceptance remains in progress before stable.
 
-- Choose a signature algorithm in the FIDO2 function test, including ML-DSA-44, -65 and -87 on supported keys. Separate touch prompts guide registration and sign-in. The test checks the selected algorithm, relying party, credential, user presence, required verification and signature. The default for existing callers remains ES256.
+- Choose a signature algorithm in the FIDO2 function test, including ML-DSA-44, -65 and -87 on supported keys. Separate touch prompts guide registration and sign-in. The test checks the selected algorithm, relying party, credential, user presence, required verification and signature. The default for existing callers remains ES256. Packaged startup tests verify all three ML-DSA parameter sets using ephemeral software keys and check rejection of a changed message.
 - Resolve the preview firmware version on each PIV, OATH and OpenPGP connection. Recognize six ML-DSA and ML-KEM PIV slot types and export their existing certificates. The desktop app retains its existing key-generation algorithms. The preview issuer trust chain remains unverified.
 - On macOS, if the OTP status read gets an Input Monitoring permission error, try the USB smart card reader with a matching serial and enabled OTP application. Writes and their occupancy checks keep their existing keyboard interface. Secure Input guidance is preserved.
 - Preserve retryable errors when a busy reader cannot yet be matched to the selected key. This lets the UI retry applet discovery while another operation finishes.

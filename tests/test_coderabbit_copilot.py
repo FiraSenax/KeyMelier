@@ -445,6 +445,7 @@ class PatchTests(unittest.TestCase):
         hook.write_text('{"command": "must never run"}')
         (repo / "AGENTS.md").write_text("untrusted PR policy")
         controller.git(repo, "add", ".")
+        controller.git(repo, "commit", "-m", "include excluded metadata in reviewed tree")
         copied = self.root / "copy"
         copied.mkdir()
         result = controller.copy_sources(repo, copied)
