@@ -200,3 +200,8 @@ and distribution evidence on each release platform.
 
 PR #70 advances the pinned dependency-review action to 5.0.1 and OSV
 scanner action to 2.7.1. Their workflow inputs and permissions stay the same.
+
+Both Linux runners retained an older libexpat1 binary after its matching
+source left the current Ubuntu index. Include libexpat1 in the existing APT
+install step following the index refresh. The exact source version, SHA-256,
+integrity and license checks still run on both architectures.
