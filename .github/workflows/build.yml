@@ -124,6 +124,8 @@ jobs:
         id: chrome
         with:
           chrome-version: stable
+      - name: Check browser startup handling
+        run: node --test tests/ui/cdp_startup.test.cjs
       - name: UI tests
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
