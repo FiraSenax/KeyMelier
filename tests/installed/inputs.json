@@ -1,13 +1,13 @@
 {
-  "run": "47648758442",
+  "run": "47707879884",
   "stable": {
     "tag": "v1.8.8",
     "commit": "630609d1c1331b459c18d1f461e05f6c78731116",
     "installer": "cf0d9987b1930af562758371ddd5da94be7eb1da6e3c3e6dee42b51e78c2c98e"
   },
   "candidate": {
-    "tag": "v1.8.9-rc.4",
-    "commit": "c7e4224b22710de65583e29b9ac151ad2e55f4a0",
-    "installer": "666bd421714e6425c8f938dc7fba6938febfa1b37829d98bbe91dc9684e5ddcf"
+    "tag": "v1.8.9-rc.5",
+    "commit": "da0da0cde4be2d7c915a7938878f422363703ac5",
+    "installer": "d13bdd7359c98a3f1b45b51dbc12757724ad57b16f1ac578cf88e8bb9fe05526"
   }
 }
