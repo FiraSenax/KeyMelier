@@ -1,0 +1,13 @@
+{
+  "run": "47707879884",
+  "stable": {
+    "tag": "v1.8.8",
+    "commit": "630609d1c1331b459c18d1f461e05f6c78731116",
+    "image": "b33f3382b54eaecc953a167ac7038211316cf91f9191d5fbc1636fd87fb78de8"
+  },
+  "candidate": {
+    "tag": "v1.8.9-rc.5",
+    "commit": "da0da0cde4be2d7c915a7938878f422363703ac5",
+    "image": "5796d744020f3702fb728968fa0a593203fffa8af29233267aadeb52e58fcd3d"
+  }
+}

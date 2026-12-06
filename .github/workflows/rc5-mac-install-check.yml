@@ -1,0 +1,39 @@
+name: Signed macOS DMG upgrade with an isolated keychain
+on:
+  push:
+    branches: [codex/rc5-mac-install-check]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  upgrade:
+    if: github.repository == 'FiraSenax/KeyMelier'
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: python -I -S tools/build_output_guard.py bash {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: inputs
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          echo "run=$(jq -r .run tests/installed/inputs.json)" >> "$GITHUB_OUTPUT"
+          clang -fobjc-arc -Wno-deprecated-declarations -framework Security -framework Cocoa -framework Vision -framework ApplicationServices tests/installed/desktop.m -o tests/installed/desktop
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.inputs.outputs.run }}
+          name: KeyMelier-macOS
+          path: candidate
+      - name: Download the public stable DMG
+        run: |
+          set -eu
+          name=KeyMelier-macOS.dmg
+          mkdir stable
+          curl -fsSL --retry 3 "https://github.com/FiraSenax/KeyMelier/releases/download/v1.8.8/$name" -o "stable/$name"
+      - name: Install 1.8.8, replace with RC5 and restart
+        run: python3 -u tests/installed/upgrade.py
