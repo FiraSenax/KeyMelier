@@ -31,7 +31,7 @@ jobs:
         env:
           IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
-          security find-identity -v -p codesigning "$RUNNER_TEMP/keymelier-signing.keychain-db" | grep -F "\"$IDENTITY\"" || { echo "::error::MACOS_SIGN_IDENTITY is not a valid identity in the imported P12"; exit 1; }
+          security find-identity -v -p codesigning "$RUNNER_TEMP/keymelier-signing.keychain-db" | grep -F "\"$IDENTITY\"" >/dev/null || { echo "::error::MACOS_SIGN_IDENTITY is not a valid identity in the imported P12"; exit 1; }
       - name: Sign a test app (hardened runtime, timestamp)
         env:
           IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}

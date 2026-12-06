@@ -24,8 +24,9 @@ LABEL = rb"(?:passwords?|passwd|passphrase|(?:client[_-]?)?secret|api[_-]?key|(?
 # Bounded expressions let us inspect incrementally even with no line terminator.
 CREDENTIAL = re.compile(
     rb"-----BEGIN (?:[A-Z0-9 ]{1,24} )?PRIVATE KEY-----"
+    rb"|(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20}"
     rb"|[cbdefghijklnrtuv]{44}"  # Yubico OTP (ModHex)
-    rb"|authorization:[ \t]{0,32}(?:basic|bearer)[ \t]{1,32}\S"
+    rb"""|authorization["']?[ \t]{0,32}:[ \t]{0,32}["']?(?:basic|bearer)[ \t]{1,32}\S"""
     rb"|(?<![a-z0-9])" + LABEL + rb"""["']?[ \t]{0,32}[:=][ \t]{0,32}["']?[^"'\s]"""
     rb"|--" + LABEL + rb"[ \t]{1,32}\S", re.I)
 MASK = b"::add-mask::"
@@ -177,6 +178,38 @@ def validate_commands(staged, inspector):
     return pending
 
 
+def inspect_diagnostics(pattern, inspector):
+    """Inspect the attachments while the producing step's values are still available."""
+    root = Path.cwd()
+    target = root / pattern
+    if not target.is_relative_to(root) or target.parent.resolve() != target.parent:
+        raise Blocked
+    try:
+        items = [p for p in target.parent.iterdir() if p.match(target.name)]
+    except FileNotFoundError:
+        return  # The test may not have created its diagnostic directory yet.
+    budget = MAX_OUTPUT
+    while items:
+        path = items.pop()
+        inspector.tail = b""
+        inspector.feed(path.relative_to(root).as_posix().encode())
+        mode = path.lstat().st_mode
+        if path.resolve(strict=True) != path:
+            raise Blocked
+        if stat.S_ISDIR(mode):
+            items.extend(path.iterdir())
+        elif stat.S_ISREG(mode):
+            inspector.tail = b""
+            with path.open("rb") as f:
+                while data := f.read(65536):
+                    budget -= len(data)
+                    if budget < 0:
+                        raise Blocked
+                    inspector.feed(data)
+        else:
+            raise Blocked
+
+
 def run(shell, script):
     env = os.environ.copy()
     env[CANARY] = secrets.token_hex(24)
@@ -193,6 +226,8 @@ def run(shell, script):
                 staged[Path(env[key])] = private
                 env[key] = str(private)
         code, output = collect(shell_command(shell, script, directory), env, inspector)
+        if pattern := env.get("KEYMELIER_DIAGNOSTICS"):
+            inspect_diagnostics(pattern, inspector)
         pending = validate_commands(staged, inspector)
         for destination, content in pending.items():
             with destination.open("ab") as f:

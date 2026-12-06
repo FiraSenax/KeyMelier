@@ -116,6 +116,8 @@ jobs:
   # mouse input through the DevTools protocol; failures keep a screenshot
   # and the browser log.
   ui:
+    env:
+      KEYMELIER_DIAGNOSTICS: build/ui-test-artifacts
     outputs:
       blocked: ${{ env.KEYMELIER_OUTPUT_BLOCKED }}
     runs-on: ubuntu-24.04
@@ -168,6 +170,7 @@ jobs:
     runs-on: macos-15
     environment: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.signed_rc)) && 'release-signing' || 'test-build' }}
     env:
+      KEYMELIER_DIAGNOSTICS: build/smoke-artifacts
       # Keep the reviewed C++20 toolchain when moving off retired macos-14.
       DEVELOPER_DIR: /Applications/Xcode_16.2.app/Contents/Developer
       MACOSX_DEPLOYMENT_TARGET: '11.0'
@@ -310,6 +313,7 @@ jobs:
       group: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.signed_rc)) && 'certum-signing' || format('windows-build-{0}', github.run_id) }}
       cancel-in-progress: false
     env:
+      KEYMELIER_DIAGNOSTICS: build/smoke-artifacts
       SIGN_WIN: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.signed_rc)) && vars.WINDOWS_SIGNING_ENABLED == 'true' }}
       CERTUM_CERT_SHA1: ${{ vars.CERTUM_CERT_SHA1 }}
     outputs:
@@ -427,6 +431,7 @@ jobs:
             arch: aarch64
     runs-on: ${{ matrix.runner }}
     env:
+      KEYMELIER_DIAGNOSTICS: build/smoke-artifacts
       ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -506,6 +511,8 @@ jobs:
   # first. Native on both architectures. A failing supported combination
   # blocks the release. Not covered: USB/key access, Wayland, real desktops.
   linux-compat:
+    env:
+      KEYMELIER_DIAGNOSTICS: compat
     outputs:
       blocked: ${{ env.KEYMELIER_OUTPUT_BLOCKED }}
     needs: [build-linux]
@@ -585,6 +592,8 @@ jobs:
   # packages and the report are kept as the artifact "release-rehearsal".
   release-rehearsal:
     needs: [release-source, test, ui, build-macos, build-windows, build-linux, linux-compat]
+    env:
+      KEYMELIER_DIAGNOSTICS: release-*.md
     outputs:
       artifact-id: ${{ steps.checked-rc.outputs.artifact-id }}
     # also after a failed job: the report then shows which one (and fails)

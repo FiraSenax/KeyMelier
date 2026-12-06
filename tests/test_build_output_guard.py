@@ -81,7 +81,7 @@ child.wait()
         self.assertFalse((self.root / "continued").exists())
 
     def test_environment_marker_and_generated_keychain_password(self):
-        self.assert_blocked(self.step("print(os.environ['KEYMELIER_BUILD_CANARY'])"))
+        self.assert_blocked(self.step("print(dict(os.environ))"))
         self.assert_blocked(self.step("print(os.environ['KEYMELIER_KEYCHAIN_PASSWORD'])",
                                       MACOS_CERTIFICATE_PASSWORD=self.value))
 
@@ -92,6 +92,7 @@ child.wait()
                      base64.b64encode(raw), b'second-line', b'password=' + b'example',
                      b'"passphrase": "example"', b'--password example', b'token: example',
                      b'Authorization: Bearer example', b'-----BEGIN ' + b'PRIVATE KEY-----',
+                     b'"Authorization": "Basic example"', b'ghs_' + b'x' * 20, b'github_pat_' + b'x' * 20,
                      (b'cbdefghijklnrtuv' * 3)[:44]):
             inspector = guard.Inspector(env)
             with self.assertRaises(guard.Blocked):
@@ -124,6 +125,34 @@ print({PREFIX!r})
         self.assertEqual(self.step(code).returncode, 0)
         self.assertEqual(Path(self.env['GITHUB_OUTPUT']).read_text(), 'signed=true')
 
+    def test_diagnostic_files_are_checked_before_releasing_logs_or_outputs(self):
+        env = dict(KEYMELIER_DIAGNOSTICS="build/msix-smoke-*")
+        log = """
+from pathlib import Path
+folder = Path('build/msix-smoke-1/sub')
+folder.mkdir(parents=True, exist_ok=True)
+path = folder / 'app-output.log'
+"""
+        clean = log + "path.write_text('application started')"
+        self.assertEqual(self.step(clean, **env).returncode, 0)
+        for code in (0, 8):
+            result = self.step(log + f"""
+path.write_bytes(b'-' * 65530 + os.environ['KEYMELIER_BUILD_CANARY'].encode())
+Path(os.environ['GITHUB_OUTPUT']).write_text('signed=true')
+print({PREFIX!r})
+sys.exit({code})
+""", **env)
+            self.assert_blocked(result)
+            self.assertFalse(Path(self.env['GITHUB_OUTPUT']).read_bytes())
+        result = self.step(clean + "\n(folder / os.environ['KEYMELIER_BUILD_CANARY']).touch()", **env)
+        self.assert_blocked(result)
+
+    @unittest.skipIf(os.name == "nt", "symlink creation may require an administrator")
+    def test_diagnostics_reject_symlinks(self):
+        (self.root / "logs").symlink_to(self.root, target_is_directory=True)
+        self.assert_blocked(self.step("pass", KEYMELIER_DIAGNOSTICS="logs"))
+        self.assert_blocked(self.step("pass", KEYMELIER_DIAGNOSTICS="logs/*"))
+
     def test_certum_mask_protocol_never_releases_registered_values(self):
         env = dict(CERTUM_USERNAME="fixture-user", CERTUM_TOTP_SECRET=self.value, KEYMELIER_CERTUM_LOGIN="true")
         registration = """
@@ -148,7 +177,8 @@ print('::add-mask::' + '003298')
 class BuildWorkflowTests(unittest.TestCase):
     def test_build_shell_and_artifact_failure_paths(self):
         base = ROOT / ".github"
-        paths = [base / "workflows" / name for name in ("build.yml", "msix-test.yml", "signing-check.yml")]
+        paths = [base / "workflows" / name for name in (
+            "build.yml", "msix-test.yml", "signing-check.yml", "windows-signing-test.yml")]
         paths += [base / "actions" / name / "action.yml" for name in ("sign-update", "certum-connect", "prepare-release")]
         for path in paths:
             config = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -158,6 +188,8 @@ class BuildWorkflowTests(unittest.TestCase):
                     with self.subTest(file=path.name, step=step.get("name", step.get("uses", ""))):
                         condition = step.get("if", "")
                         if "run" in step:
+                            self.assertNotIn("secrets.", step["run"])
+                            self.assertNotIn("github.token", step["run"])
                             cleanup = "disconnect-simplysign.ps1" in step["run"] or "security delete-keychain" in step["run"]
                             if cleanup:
                                 self.assertIn("always()", condition)
@@ -167,6 +199,11 @@ class BuildWorkflowTests(unittest.TestCase):
                                 self.assertNotIn("continue-on-error", step)
                         if "upload-artifact" in step.get("uses", "") and ("always()" in condition or "failure()" in condition):
                             self.assertIn("env.KEYMELIER_OUTPUT_BLOCKED != 'true'", condition)
+                            diagnostic = job["env"]["KEYMELIER_DIAGNOSTICS"]
+                            for path_entry in step["with"]["path"].splitlines():
+                                if path_entry == "artifacts" or path_entry.startswith("dist/"):
+                                    continue
+                                self.assertTrue(Path(path_entry).match(diagnostic), path_entry)
 
     def test_blocked_build_stops_rehearsal_and_publication(self):
         jobs = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())["jobs"]
