@@ -416,6 +416,23 @@ class PatchTests(unittest.TestCase):
         (proposal / "result.json").write_text(json.dumps({
             "head_sha": context["head_sha"], "files": files, "cli": controller.CLI_VERSION}))
         (proposal / "fix.patch").write_bytes(patch_text.encode())
+        fresh = self.root / "fresh"
+        real_git = controller.git
+
+        def local_git(target, *arguments):
+            if arguments[0] == "fetch":
+                self.assertEqual(arguments[-2], f"https://github.com/{controller.REPOSITORY}.git")
+                arguments = (*arguments[:-2], repo.as_posix(), arguments[-1])
+            return real_git(target, *arguments)
+
+        with patch.object(controller, "git", side_effect=local_git):
+            controller.fetch_reviewed_objects(fresh, trusted)
+        self.assertFalse((fresh / SOURCE).exists())
+        self.assertEqual(controller.copy_sources(fresh, self.root / "staged"), self.original)
+        controller.validate(fresh, trusted, proposal, cached=True)
+        self.assertFalse((fresh / SOURCE).exists())
+        controller.git(fresh, "checkout-index", "--all")
+        self.assertEqual((fresh / SOURCE).read_bytes(), b"corrected without final newline")
         controller.validate(repo, trusted, proposal)
         self.assertEqual((repo / SOURCE).read_bytes(), b"corrected without final newline")
         self.assertTrue((repo / "tests/test_example.py").exists())
@@ -585,6 +602,9 @@ class WorkflowTests(unittest.TestCase):
         jobs = self.workflow["jobs"]
         for name, job in jobs.items():
             self.assertNotIn("write", job["permissions"].get("contents", ""))
+            if name == "verify":
+                self.assertEqual(job["permissions"], {})
+                continue
             self.assertEqual(job["permissions"]["pull-requests"],
                              "write" if name in {"claim", "report"} else "read")
         self.assertIn("needs.prepare.outputs.pr", jobs["claim"]["concurrency"]["group"])
@@ -681,6 +701,16 @@ class WorkflowTests(unittest.TestCase):
         report = jobs["report"]["steps"][-1]["env"]
         self.assertEqual(report["VALIDATION_RESULT"], "${{ needs.publish.result }}")
         self.assertEqual(report["TESTED_ARTIFACT_ID"], "${{ needs.publish.outputs.artifact_id }}")
+
+    def test_only_unprivileged_verifier_materializes_reviewed_tree(self):
+        for job_name in ("source", "verify", "publish"):
+            config = json.dumps(self.workflow["jobs"][job_name])
+            self.assertNotIn("actions/checkout@", config)
+            self.assertIn("--fetch", config)
+            self.assertEqual("--materialize" in config, job_name == "verify")
+        verify = json.dumps(self.workflow["jobs"]["verify"])
+        self.assertNotIn("github.token", verify)
+        self.assertNotIn("secrets.", verify)
 
     def test_every_action_is_pinned_and_no_source_checkout_persists_credentials(self):
         for job in [*self.workflow["jobs"].values(), *self.inspection["jobs"].values()]:

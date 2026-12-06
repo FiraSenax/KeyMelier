@@ -281,36 +281,38 @@ def clean_environment():
     return {key: os.environ[key] for key in names if key in os.environ}
 
 
-def copy_sources(repo, destination, *, staged=False):
+def source_files(repo, staged):
     if staged:
-        listing = []
         for path in repo.rglob("*"):
             if path.is_symlink():
                 raise ValueError("Staged source must not contain symlinks")
             if path.is_dir():
                 continue
             relative = path.relative_to(repo).as_posix()
-            if not editable(relative):
+            if not path.is_file() or not editable(relative):
                 raise ValueError("Staged source contains a file outside the allowlist")
-            listing.append(relative)
-    else:
-        environment = clean_environment()
-        environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-        listing = subprocess.check_output(
-            ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false",
-             "ls-files", "-z"], cwd=repo, env=environment).decode().split("\0")
-    original, total_bytes = {}, 0
-    for relative in filter(None, listing):
-        if not editable(relative):
+            yield relative, path.stat().st_size, None
+        return
+    # The source job only has Git objects. Do not materialize the PR tree.
+    for item in git_bytes(repo, "ls-tree", "-rlz", "HEAD").split(b"\0"):
+        if not item:
             continue
-        source = repo / relative
-        if source.is_symlink() or not source.is_file():
-            raise ValueError("Non-regular source file")
-        size = source.stat().st_size
+        meta, name = item.split(b"\t", 1)
+        relative = name.decode("utf-8")
+        if editable(relative):
+            mode, kind, oid, size = meta.split()
+            if kind != b"blob" or mode not in (b"100644", b"100755"):
+                raise ValueError("Non-regular source file")
+            yield relative, int(size), oid.decode("ascii")
+
+
+def copy_sources(repo, destination, *, staged=False):
+    original, total_bytes = {}, 0
+    for relative, size, oid in source_files(repo, staged):
         total_bytes += size
         if size > MAX_FILE_BYTES or total_bytes > MAX_SOURCE_BYTES:
             raise ValueError("Source file exceeds the worker limit")
-        data = source.read_bytes()
+        data = git_bytes(repo, "cat-file", "blob", oid) if oid else (repo / relative).read_bytes()
         data.decode("utf-8")
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -417,15 +419,32 @@ def generate(repo, controller, output, executable):
     print(f"Produced a bounded proposal changing {len(changed)} file(s)")
 
 
-def git(repo, *arguments):
+def git_bytes(repo, *arguments):
     environment = clean_environment()
     environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     return subprocess.check_output(
         ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false",
-         *arguments], cwd=repo, env=environment, text=True).strip()
+         *arguments], cwd=repo, env=environment)
 
 
-def validate(repo, controller, proposal):
+def git(repo, *arguments):
+    return git_bytes(repo, *arguments).decode("utf-8").strip()
+
+
+def fetch_reviewed_objects(repo, controller):
+    """Fetch the approved commit from the public repository without credentials."""
+    sha = valid_sha(json.loads((controller / "context.json").read_text())["head_sha"])
+    repo.mkdir(parents=True, exist_ok=False)
+    git(repo, "init", "--template=", "--initial-branch=reviewed")
+    git(repo, "fetch", "--depth=1", "--no-tags", "--no-recurse-submodules",
+        f"https://github.com/{REPOSITORY}.git", sha)
+    if git(repo, "rev-parse", "FETCH_HEAD^{commit}") != sha:
+        raise ValueError("Fetched commit does not match the reviewed head")
+    git(repo, "update-ref", "HEAD", sha)
+    git(repo, "read-tree", "HEAD")
+
+
+def validate(repo, controller, proposal, *, cached=False):
     context = json.loads((controller / "context.json").read_text())
     if json.loads((proposal / "context.json").read_text()) != context:
         raise ValueError("Proposal context does not match the trusted controller")
@@ -443,10 +462,12 @@ def validate(repo, controller, proposal):
     patch = proposal / "fix.patch"
     if not 0 < patch.stat().st_size <= MAX_PATCH_BYTES:
         raise ValueError("Invalid patch size")
-    if git(repo, "status", "--porcelain"):
+    git(repo, "diff", "--cached", "--quiet", "HEAD")
+    if not cached and git(repo, "status", "--porcelain"):
         raise ValueError("Validation requires a clean checkout")
-    git(repo, "apply", "--check", "--index", str(patch.resolve()))
-    git(repo, "apply", "--index", str(patch.resolve()))
+    mode = "--cached" if cached else "--index"
+    git(repo, "apply", "--check", mode, str(patch.resolve()))
+    git(repo, "apply", mode, str(patch.resolve()))
     if sorted(git(repo, "diff", "--cached", "--name-only").splitlines()) != sorted(paths):
         raise ValueError("Patch file set does not match the manifest")
     total = 0
@@ -503,7 +524,15 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--output", type=Path)
     parser.add_argument("--executable", type=Path)
+    parser.add_argument("--fetch", action="store_true", help="Fetch reviewed objects into a new repository")
+    parser.add_argument("--materialize", action="store_true", help="Populate the validated test tree")
     args = parser.parse_args()
+    if args.materialize and not (args.command == "validate" and args.fetch):
+        parser.error("--materialize requires validate --fetch")
+    if args.fetch:
+        if args.command not in ("stage", "validate"):
+            parser.error("--fetch requires stage or validate")
+        fetch_reviewed_objects(args.repo, args.directory)
     if args.command == "stage":
         args.output.mkdir(parents=True, exist_ok=True)
         copy_sources(args.repo, args.output)
@@ -512,7 +541,9 @@ def main():
         generate(args.repo, args.directory, args.output, args.executable)
         return
     if args.command == "validate":
-        validate(args.repo, args.directory, args.output)
+        validate(args.repo, args.directory, args.output, cached=args.fetch)
+        if args.materialize:
+            git(args.repo, "checkout-index", "--all")
         return
     api = GitHub()
     run_url = (f"https://github.com/{REPOSITORY}/actions/runs/"

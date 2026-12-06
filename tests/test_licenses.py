@@ -26,6 +26,23 @@ class LicenseReaderTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 documents(root, bundled=True)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX file permissions")
+    def test_text_export_permissions_for_new_and_existing_files(self):
+        import app
+        api = app.Api(Mock())
+        api._window = Mock()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app, "stateless", return_value=False):
+            path = Path(tmp) / "export.txt"
+            api._window.create_file_dialog.return_value = str(path)
+            api.save_text("export.txt", "first")
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+            path.chmod(0o640)
+            api.save_text("export.txt", "shared")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+            api.save_text("export.txt", "private", private=True)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.read_text(), "private")
+
     def test_large_license_export_and_unknown_ids(self):
         import app
         api = app.Api(Mock())
