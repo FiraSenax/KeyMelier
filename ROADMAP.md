@@ -53,10 +53,14 @@ an open PIN dialog or during reading followed by reconnect/recovery. Remaining
 UV, in-flight authentication and platform coverage is recorded in HARDWARE_TESTS.md.
 The signed RC4 (6 December) passed the ML-DSA-44 function test on the PQC
 beta. Prolonged polling with two USB keys exposed a macOS resource leak.
-RC5 preparation includes its correction, bounded background discovery,
-clearer read results, cancellation of multi-key reads and separate results
-for each tested algorithm. See HARDWARE_TESTS.md for candidate-specific
-evidence and remaining checks.
+The [signed RC5 build](https://github.com/FiraSenax/KeyMelier/actions/runs/47707879884)
+at `da0da0c` was held in draft for testing on 6 December. It includes the
+macOS fix, bounded background discovery, clearer read results, cancellation
+of multi-key reads, separate results for each algorithm and the Linux Qt
+security update. Upgrades from 1.8.8 preserved the test profiles across all
+four platform packages. The [RC5 checks](HARDWARE_TESTS.md#signed-189-rc5-package-checks)
+record the hardware coverage, including the pending two-key run, reader
+recovery and ML-DSA signatures in the signed package.
 The application/package version remains
 1.8.9; the verified RC tag identifies
 the candidate. Publishing it does not approve a stable release or complete the
