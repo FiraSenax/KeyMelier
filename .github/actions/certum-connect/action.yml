@@ -9,42 +9,62 @@ inputs:
     required: true
   thumbprint:
     description: Exact issued code-signing certificate SHA1 thumbprint
-    required: true
+    required: false
+  bootstrap:
+    description: Probe an independently identified first certificate on a vsigncheck-win tag
+    default: 'false'
 runs:
   using: composite
   steps:
-    - name: Require the complete Certum configuration
-      shell: pwsh
+    - name: Validate the expected certificate before login
+      shell: python -I -S tools/build_output_guard.py pwsh {0}
       env:
-        CERTUM_USERNAME: ${{ inputs.username }}
-        CERTUM_TOTP_SECRET: ${{ inputs.totp-secret }}
+        BOOTSTRAP: ${{ inputs.bootstrap }}
         CERTUM_CERT_SHA1: ${{ inputs.thumbprint }}
       run: |
         . ./tools/windows-signing.ps1
-        Assert-SigningThumbprint $env:CERTUM_CERT_SHA1
-        if ([string]::IsNullOrWhiteSpace($env:CERTUM_USERNAME) -or $env:CERTUM_TOTP_SECRET -notmatch '^[A-Za-z2-7]{16,}={0,6}$') {
-          throw 'Configure CERTUM_USERNAME and CERTUM_TOTP_SECRET in release-signing. Unsigned fallback is disabled.'
+        if ($env:BOOTSTRAP -eq 'true') {
+          if ($env:GITHUB_REF -cnotlike 'refs/tags/vsigncheck-win-*' -or $env:CERTUM_CERT_SHA1) {
+            throw 'Bootstrap requires a first-use Windows signing probe.'
+          }
+        } else {
+          Assert-SigningThumbprint $env:CERTUM_CERT_SHA1
         }
     - name: Install the hash-pinned official client
-      shell: pwsh
+      shell: python -I -S tools/build_output_guard.py pwsh {0}
       run: ./tools/install-simplysign.ps1
-    # Community login helper, not an official Certum API. Reviewed and pinned;
-    # installation above enforces the vendor MSI hash and Authenticode signature.
-    # Its installer skips the existing client. Never enable desktop/log capture.
-    - name: Connect the cloud certificate
-      uses: jay0lee/certum-cloud-code-sign@a3324503499c49090869856eeeecfe95fb613d87
+    # Run the reviewed helper in a child process so the runner never logs
+    # its authentication output or archives its desktop.
+    - name: Check out the pinned login helper
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
-        username: ${{ inputs.username }}
-        totp_secret: ${{ inputs.totp-secret }}
-        cert_sha1: ${{ inputs.thumbprint }}
-        version: '9.4.4.92'
-        totp_algorithm: SHA-256
-        totp_digits: '6'
-        totp_period: '30'
-        wait_for_cert_timeout: '60'
-        debug: 'false'
+        repository: jay0lee/certum-cloud-code-sign
+        ref: a3324503499c49090869856eeeecfe95fb613d87
+        path: .certum-helper
+        persist-credentials: false
+        sparse-checkout: scripts
+    - name: Connect the cloud certificate
+      shell: python -I -S tools/build_output_guard.py pwsh {0}
+      env:
+        KEYMELIER_CERTUM_LOGIN: 'true'
+        CERTUM_USERNAME: ${{ inputs.username }}
+        CERTUM_TOTP_SECRET: ${{ inputs.totp-secret }}
+        CERTUM_DEBUG: 'false'
+      run: |
+        if ([string]::IsNullOrWhiteSpace($env:CERTUM_USERNAME) -or $env:CERTUM_TOTP_SECRET -notmatch '^[A-Za-z2-7]{16,}={0,6}$') {
+          throw 'Missing Certum configuration.'
+        }
+        node .certum-helper/scripts/auth.mjs
+    - name: Verify the connected certificate and select SignTool
+      shell: python -I -S tools/build_output_guard.py pwsh {0}
+      env:
+        INPUT_TIMEOUT: '60'
+        INPUT_CERT_SHA1: ${{ inputs.thumbprint }}
+        INPUT_DEBUG: 'false'
+      run: ./.certum-helper/scripts/verify.ps1
     - name: Check the exact signing identity
-      shell: pwsh
+      if: inputs.bootstrap != 'true'
+      shell: python -I -S tools/build_output_guard.py pwsh {0}
       env:
         CERTUM_CERT_SHA1: ${{ inputs.thumbprint }}
       run: |

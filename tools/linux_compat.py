@@ -137,8 +137,9 @@ def run(appimage: Path, image: str, emulated: bool, out: Path) -> dict:
                 "run_id": secrets.token_hex(16)}
     timeout = os.environ.get("SMOKE_TIMEOUT", "900" if emulated else "300")   # emulation is ~5-10x slower
     owner = ["-e", f"HOST_UID={os.getuid()}", "-e", f"HOST_GID={os.getgid()}"] if hasattr(os, "getuid") else []
+    marker = ["-e", "KEYMELIER_BUILD_CANARY"] if "KEYMELIER_BUILD_CANARY" in os.environ else []
     cmd = ["docker", "run", "--rm", "--platform", PLATFORM[arch], "-e", f"SMOKE_TIMEOUT={timeout}", *owner,
-           "-e", f"RUN_ID={expected['run_id']}",
+           "-e", f"RUN_ID={expected['run_id']}", *marker,
            "-v", f"{ROOT}:/src:ro", "-v", f"{appimage.resolve().parent}:/app:ro", "-v", f"{out.resolve()}:/out",
            image, "bash", "/src/tests/linux/compat_inside.sh", f"/app/{appimage.name}",
            "emulated" if emulated else "native"]

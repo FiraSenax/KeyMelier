@@ -27,26 +27,26 @@ runs:
     # The artifact transfer drops the execute bit; restore it on exactly the
     # two AppImages (a missing one fails here)
     - name: Make the AppImages executable again
-      shell: bash
+      shell: python -I -S tools/build_output_guard.py bash {0}
       run: python3 tools/check_artifacts.py restore-exec artifacts
     - name: Tools for looking inside the AppImages
-      shell: bash
+      shell: python -I -S tools/build_output_guard.py bash {0}
       run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools
     - name: Attach source revision and dependency locks, then checksums
-      shell: bash
+      shell: python -I -S tools/build_output_guard.py bash {0}
       run: |
         cp uv.lock requirements.txt requirements-build.txt artifacts/
         printf '%s\n' "$GITHUB_SHA" > artifacts/SOURCE_COMMIT.txt
         cd artifacts
         sha256sum * > SHA256SUMS.txt
     - name: Release notes with the actual signing state
-      shell: bash
+      shell: python -I -S tools/build_output_guard.py bash {0}
       env:
         MAC_SIGNED: ${{ inputs.mac-signed }}
         WIN_SIGNED: ${{ inputs.win-signed }}
       run: python3 tools/release_notes.py > release-notes.md && cat release-notes.md
     - name: Validate everything that will be published
-      shell: bash
+      shell: python -I -S tools/build_output_guard.py bash {0}
       env:
         MAC_SIGNED: ${{ inputs.mac-signed }}
         WIN_SIGNED: ${{ inputs.win-signed }}
