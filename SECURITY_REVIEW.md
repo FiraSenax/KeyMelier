@@ -1,3 +1,30 @@
+# 1.8.9 RC4 advisory review — 2026-12-06
+
+The seven records and their model and firmware limits were checked against
+[Yubico's published advisories](https://www.yubico.com/support/security-advisories/)
+and the verified FIDO MDS. The original references and scope are documented
+in the RC2 review below. The review found no change to those records.
+The 25-day advisory watch covering MDS status reports and NVD publications
+since 11 November completed with zero new findings. Also checked the vendor
+sources listed below. This check covers published notices within that scope.
+
+The live MDS check passed. A follow-up request for the digest was rate limited.
+We reverified the cached JWT from 3 December with the production signature,
+certificate chain and CRL checks. Sequence **304** has 544 entries and
+`nextUpdate=2027-01-01`. SHA-256 of that JWT is
+`0fa65f650b2d6aeab13a127c47b4fd3d1db8baa7a5512e369c38427eec59daea`.
+The revocation evidence was valid through 13 December at 08:23:36 UTC.
+Every AAGUID in the signed advisory file is represented. The only adverse
+status in this snapshot was the historical revocation from 2023-12-20.
+The advisory file was signed again and checked with the 14-day release limit.
+
+The tested PQC beta AAGUID is absent from this verified MDS. The
+[preview CA bundle](https://developers.yubico.com/PKI/preview/yubico-preview-ca-certs.txt)
+linked by [Yubico](https://developers.yubico.com/U2F/Attestation_and_Metadata/)
+did not include the observed 2026 preview issuers. The app's trust policy is
+unchanged. Individual signature checks and physical test results are
+recorded in [HARDWARE_TESTS.md](HARDWARE_TESTS.md).
+
 # 1.8.9 RC2 advisory and release review — 2026-11-14
 
 The 29 October advisory signature had exceeded the 14-day release gate. Review
