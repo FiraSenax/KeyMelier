@@ -64,11 +64,11 @@
     "modified": false
   },
   "cmake": {
-    "version": "4.4.4",
-    "url": "https://files.pythonhosted.org/packages/14/2a/88d51f5fc74358edb89afedeb8154db0d9c0bbd256747bf28de472e4fa5c/cmake-4.4.4.tar.gz",
-    "filename": "cmake-4.4.4.tar.gz",
-    "sha256": "f337d18e33b116cabae9a7a8ff423fc0bc3f389da0acefeb724e1397128dcc34",
-    "size": 13287563,
+    "version": "4.4.5",
+    "url": "https://files.pythonhosted.org/packages/be/05/cf90125a552e0424c56902910929812fefcf96edbcaacfc71c16e042eff6/cmake-4.4.5.tar.gz",
+    "filename": "cmake-4.4.5.tar.gz",
+    "sha256": "88088f35743b423482408ec9342ade6299fd01f48f56b2066f51c624cada69a5",
+    "size": 13287976,
     "modified": false
   },
   "cryptography": {
@@ -392,11 +392,11 @@
     "modified": false
   },
   "ruff": {
-    "version": "0.17.4",
-    "url": "https://files.pythonhosted.org/packages/84/0e/3d154514b5bad104f7e1c13169c2d09aa9959fccdc06eb47610ccdfa83ed/ruff-0.17.4.tar.gz",
-    "filename": "ruff-0.17.4.tar.gz",
-    "sha256": "f32d178b50e826e00f6c6c1be3f56333068acb9b67fe167143527fa9b81e890d",
-    "size": 5357750,
+    "version": "0.17.6",
+    "url": "https://files.pythonhosted.org/packages/df/8e/6929d337aa5380aafc7355f3149f3ccfe55cba5fdd34a045697ebaceb5a0/ruff-0.17.6.tar.gz",
+    "filename": "ruff-0.17.6.tar.gz",
+    "sha256": "2b04276561331300325040bdca21460770029ec574d4c479099e39e8ad1ed43c",
+    "size": 5374388,
     "modified": false
   },
   "scikit-build-core": {
@@ -448,11 +448,11 @@
     "modified": false
   },
   "uv": {
-    "version": "0.13.7",
-    "url": "https://files.pythonhosted.org/packages/71/73/0021f6679b1b686f2fdb7cb9914a9d953428644e3057b173edc181d1590c/uv-0.13.7.tar.gz",
-    "filename": "uv-0.13.7.tar.gz",
-    "sha256": "5e766791cb825d7a07e2ef9e622d307b48754fb682a31ba7bc5f272fab9ea395",
-    "size": 7550003,
+    "version": "0.13.10",
+    "url": "https://files.pythonhosted.org/packages/e2/21/32b8c2f5b9198d8b4db5ea395430b8c9b4839bc34403353a2e7cd5dcd58f/uv-0.13.10.tar.gz",
+    "filename": "uv-0.13.10.tar.gz",
+    "sha256": "30e75714a9cff3aa56281c7bf533a4e93cb5bdfcc0325d3aae54b9106460bd63",
+    "size": 7643915,
     "modified": false
   },
   "wheel": {
@@ -480,11 +480,11 @@
     "modified": false
   },
   "zxing-cpp": {
-    "version": "3.1.1",
-    "url": "https://files.pythonhosted.org/packages/b9/30/ad0e0352c593712ebb47143571ff11b130812e2852d7540e7c80cdf23340/zxing_cpp-3.1.1.tar.gz",
-    "filename": "zxing_cpp-3.1.1.tar.gz",
-    "sha256": "1051a521b21a9fe206702ad4186aeb195154e3e1badcd99576d030723f36382b",
-    "size": 1437030,
+    "version": "3.2.0.post1",
+    "url": "https://files.pythonhosted.org/packages/34/df/d4ca3cdd0d6846045713e46d4012589ad7476b3dc58fcb217f852e228ed1/zxing_cpp-3.2.0.post1.tar.gz",
+    "filename": "zxing_cpp-3.2.0.post1.tar.gz",
+    "sha256": "3100a9abf498eeca4f271c7033ea66ed3e936983ed4bf8ace72a3e1efd2062de",
+    "size": 1446246,
     "modified": false
   }
 }

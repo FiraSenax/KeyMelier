@@ -421,7 +421,7 @@ jobs:
           sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            python3-venv python3-dev libpcsclite-dev swig squashfs-tools liblzma5 \
+            python3-venv python3-dev libpcsclite-dev swig squashfs-tools liblzma5 libexpat1 \
             libpcre2-8-0 libpcre2-16-0 libpcre2-32-0 \
             libminizip1t64 libopus0 libsnappy1v5 \
             libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
