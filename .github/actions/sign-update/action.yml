@@ -14,16 +14,16 @@ runs:
       with:
         python-version: '3.14.10'
     - name: Install hash-pinned signing dependencies
-      shell: bash
+      shell: python -I -S tools/build_output_guard.py bash {0}
       run: |
         python tools/update_signing.py requirements > "$RUNNER_TEMP/update-signing-requirements.txt"
         python -m venv "$RUNNER_TEMP/update-signing-venv"
         "$RUNNER_TEMP/update-signing-venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/update-signing-requirements.txt"
     - name: Recheck advisory freshness immediately before publication
-      shell: bash
+      shell: python -I -S tools/build_output_guard.py bash {0}
       run: '"$RUNNER_TEMP/update-signing-venv/bin/python" tools/advisories_sign.py verify --max-age-days 14'
     - name: Sign and independently verify the exact release tag and checksums
-      shell: bash
+      shell: python -I -S tools/build_output_guard.py bash {0}
       env:
         KEYMELIER_UPDATE_SIGNING_KEY: ${{ inputs.private-key }}
         RELEASE_DIRECTORY: ${{ inputs.directory }}

@@ -36,6 +36,23 @@ RC tag can additionally enable `signed_rc` and `publish_rc` to publish a GitHub
 prerelease after the full rehearsal and both verified signatures pass. It never
 changes the latest stable release. See [RELEASING.md](RELEASING.md).
 
+## Build logs
+
+The Build, Signing check and MSIX workflows inspect shell output before passing
+it to GitHub. A matching password, key, token, credential field or per-step
+environment marker stops the process. The step discards its buffered log, fails
+the job and prevents dependent publication. Cleanup still runs. Ordinary steps
+show their log after inspection. Steps that receive passwords or private keys
+report only their exit status. The Certum login step registers one-time codes
+privately during authentication.
+
+The shell stages GitHub output, environment, path, state and summary files
+until the command finishes. A blocked step suppresses failure-artifact uploads
+in its job. Logs over 32 MiB fail inspection. Use synthetic data in the
+cross-platform guard tests to investigate a failure. The guard covers these
+shell streams and runner files. Network traffic, binary packages and separately
+executed GitHub actions have their own security boundaries.
+
 ## Team roles
 
 | Role | Members |

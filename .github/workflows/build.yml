@@ -19,8 +19,14 @@ on:
         required: false
 permissions:
   contents: read
+# Quarantine shell output before the runner can log it.
+defaults:
+  run:
+    shell: python -I -S tools/build_output_guard.py {0}
 jobs:
   release-source:
+    outputs:
+      blocked: ${{ env.KEYMELIER_OUTPUT_BLOCKED }}
     # No production environment or secrets: reject an off-main version tag
     # before any dependent signing/build/publication job can start.
     runs-on: ubuntu-24.04
@@ -40,6 +46,8 @@ jobs:
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           python3 tools/check_release_source.py --ref "$RELEASE_REF" --sha "$RELEASE_SHA"
   test:
+    outputs:
+      blocked: ${{ env.KEYMELIER_OUTPUT_BLOCKED }}
     strategy:
       fail-fast: false   # retain native-platform diagnostics when one backend fails
       matrix:
@@ -90,14 +98,14 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1280x800x24" python tests/native_ui_probe.py
       - name: Windows runtime prerequisite safety tests
         if: runner.os == 'Windows'
-        shell: powershell
+        shell: python -I -S tools/build_output_guard.py powershell {0}
         run: ./tests/windows_runtime_test.ps1
       - run: python tools/advisories_sign.py verify
       - name: Require recently reviewed advisories for release builds
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.signed_rc)
         run: python tools/advisories_sign.py verify --max-age-days 14
       - name: Syntax of every UI script
-        shell: bash
+        shell: python -I -S tools/build_output_guard.py bash {0}
         run: for f in static/*.js; do node --check "$f"; done
       - run: node tests/ui_security.cjs
       - run: python tools/check_html_sinks.py
@@ -108,6 +116,8 @@ jobs:
   # mouse input through the DevTools protocol; failures keep a screenshot
   # and the browser log.
   ui:
+    outputs:
+      blocked: ${{ env.KEYMELIER_OUTPUT_BLOCKED }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -145,7 +155,7 @@ jobs:
           UI_ARTIFACTS: build/ui-test-artifacts
         run: node tests/ui/ui_stress.cjs
       - name: Keep screenshot and browser log
-        if: failure()
+        if: failure() && env.KEYMELIER_OUTPUT_BLOCKED != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ui-test-artifacts
@@ -163,6 +173,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
       SIGN_MAC: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.signed_rc)) && secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_SIGN_IDENTITY != '' }}
     outputs:
+      blocked: ${{ env.KEYMELIER_OUTPUT_BLOCKED }}
       signed: ${{ steps.build.outputs.signed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -176,7 +187,7 @@ jobs:
       # copy), so every shipped file is hash-checked and recorded in the
       # report (for the SBOM)
       - name: Install (hash-pinned, every package from the lock)
-        shell: bash
+        shell: python -I -S tools/build_output_guard.py bash {0}
         run: |
           mkdir -p build
           python -m pip install --require-hashes --force-reinstall -r requirements.txt -r requirements-build.txt --report build/pip-report.json
@@ -184,17 +195,19 @@ jobs:
       - name: Require signing and notarization for a signed RC
         if: (github.event_name == 'workflow_dispatch' && inputs.signed_rc) || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-rc.'))
         env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          MACOS_CERTIFICATE_P12_PRESENT: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
+          MACOS_CERTIFICATE_PASSWORD_PRESENT: ${{ secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
+          MACOS_SIGN_IDENTITY_PRESENT: ${{ secrets.MACOS_SIGN_IDENTITY != '' }}
+          APPLE_ID_PRESENT: ${{ secrets.APPLE_ID != '' }}
+          APPLE_TEAM_ID_PRESENT: ${{ secrets.APPLE_TEAM_ID != '' }}
+          APPLE_APP_PASSWORD_PRESENT: ${{ secrets.APPLE_APP_PASSWORD != '' }}
         run: |
           if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
             python tools/check_rc_ref.py "$GITHUB_REF_NAME"
           fi
-          for name in MACOS_CERTIFICATE_P12 MACOS_SIGN_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
-            if [ -z "${!name}" ]; then
+          for name in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD MACOS_SIGN_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
+            flag=${name}_PRESENT
+            if [ "${!flag}" != 'true' ]; then
               echo "::error::Signed RC requires $name in the release-signing environment. No unsigned fallback."
               exit 1
             fi
@@ -239,7 +252,7 @@ jobs:
           python tools/smoke_packaged.py
           python tools/check_library_replacement.py
       - name: Keep start test logs
-        if: failure()
+        if: failure() && env.KEYMELIER_OUTPUT_BLOCKED != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: smoke-artifacts-macos
@@ -257,6 +270,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
+          export -n APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD
           xcrun notarytool submit dist/KeyMelier-macOS.dmg --apple-id "$APPLE_ID" \
             --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
           python tools/macos_stapler.py staple dist/KeyMelier-macOS.dmg
@@ -264,7 +278,10 @@ jobs:
       # Only after the last use of the identity (the disk image is signed too)
       - name: Remove temporary signing keychain
         if: always() && env.SIGN_MAC == 'true'
-        run: security delete-keychain "$RUNNER_TEMP/keymelier-signing.keychain-db" || true
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/keymelier-signing.p12"
+          security delete-keychain "$RUNNER_TEMP/keymelier-signing.keychain-db" || true
       - run: |
           ditto -c -k --keepParent dist/KeyMelier.app dist/KeyMelier-macOS.zip
           cp build/THIRD_PARTY_LICENSES.txt dist/THIRD_PARTY_LICENSES-macOS.txt
@@ -296,6 +313,7 @@ jobs:
       SIGN_WIN: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.signed_rc)) && vars.WINDOWS_SIGNING_ENABLED == 'true' }}
       CERTUM_CERT_SHA1: ${{ vars.CERTUM_CERT_SHA1 }}
     outputs:
+      blocked: ${{ env.KEYMELIER_OUTPUT_BLOCKED }}
       signed: ${{ steps.signed.outputs.signed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -309,13 +327,13 @@ jobs:
       # copy), so every shipped file is hash-checked and recorded in the
       # report (for the SBOM)
       - name: Install (hash-pinned, every package from the lock)
-        shell: bash
+        shell: python -I -S tools/build_output_guard.py bash {0}
         run: |
           mkdir -p build
           python -m pip install --require-hashes --force-reinstall -r requirements.txt -r requirements-build.txt --report build/pip-report.json
           python tools/build_zxing.py
       - name: Validate Windows signing mode
-        shell: pwsh
+        shell: python -I -S tools/build_output_guard.py pwsh {0}
         env:
           WINDOWS_SIGNING_ENABLED: ${{ vars.WINDOWS_SIGNING_ENABLED }}
         run: |
@@ -323,7 +341,7 @@ jobs:
             throw 'WINDOWS_SIGNING_ENABLED must be unset, false or true.'
           }
       - name: Record signing state and source commit in the app (introduction, About, diagnostics)
-        shell: bash
+        shell: python -I -S tools/build_output_guard.py bash {0}
         run: |
           python tools/write_build_info.py --signed "$SIGN_WIN" --ci
       - name: Build
@@ -339,10 +357,10 @@ jobs:
           thumbprint: ${{ vars.CERTUM_CERT_SHA1 }}
       - name: Sign and verify the app
         if: env.SIGN_WIN == 'true'
-        shell: pwsh
+        shell: python -I -S tools/build_output_guard.py pwsh {0}
         run: ./tools/sign-windows.ps1 -Path dist/KeyMelier/KeyMelier.exe
       - name: Build installer and sign its uninstaller and setup when enabled
-        shell: pwsh
+        shell: python -I -S tools/build_output_guard.py pwsh {0}
         run: |
           $version = python -c "from keymelier_core.version import __version__; print(__version__)"
           if ($LASTEXITCODE -ne 0) { throw 'Could not read the app version.' }
@@ -361,7 +379,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check_library_replacement.py
       - name: Keep start test logs
-        if: failure()
+        if: failure() && env.KEYMELIER_OUTPUT_BLOCKED != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: smoke-artifacts-windows
@@ -369,7 +387,7 @@ jobs:
           if-no-files-found: ignore
       - name: Record signing state
         id: signed
-        shell: bash
+        shell: python -I -S tools/build_output_guard.py bash {0}
         run: echo "signed=$SIGN_WIN" >> "$GITHUB_OUTPUT"
       - run: |
           Compress-Archive -Path dist\KeyMelier -DestinationPath dist\KeyMelier-Windows.zip
@@ -378,7 +396,7 @@ jobs:
           python tools/sbom.py --check dist\KeyMelier-Windows.cdx.json --strict
           if ($LASTEXITCODE -ne 0) { throw "SBOM check failed" }
       - name: Validate the Windows artifacts (structure, versions, signing state, SBOM, licences)
-        shell: pwsh
+        shell: python -I -S tools/build_output_guard.py pwsh {0}
         run: |
           python tools/check_artifacts.py windows dist --signed "$env:SIGN_WIN" --strict-sbom 1 --commit "$env:GITHUB_SHA"
           if ($LASTEXITCODE -ne 0) { throw "Artifact check failed" }
@@ -396,6 +414,8 @@ jobs:
   # script as locally (build-linux.sh); the start test runs the AppImage itself
   # under Xvfb with a D-Bus session and an unlocked Secret Service.
   build-linux:
+    outputs:
+      blocked: ${{ env.KEYMELIER_OUTPUT_BLOCKED }}
     needs: [release-source, test, ui]
     strategy:
       fail-fast: false
@@ -460,7 +480,7 @@ jobs:
             python3 tools/smoke_packaged.py "dist/KeyMelier-Linux-$ARCH.AppImage" &&
             python3 tools/check_library_replacement.py'
       - name: Keep start test logs
-        if: failure()
+        if: failure() && env.KEYMELIER_OUTPUT_BLOCKED != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: smoke-artifacts-linux-${{ matrix.arch }}
@@ -486,6 +506,8 @@ jobs:
   # first. Native on both architectures. A failing supported combination
   # blocks the release. Not covered: USB/key access, Wayland, real desktops.
   linux-compat:
+    outputs:
+      blocked: ${{ env.KEYMELIER_OUTPUT_BLOCKED }}
     needs: [build-linux]
     strategy:
       fail-fast: false
@@ -508,10 +530,10 @@ jobs:
       - name: Start test in ${{ matrix.image }}
         run: python3 tools/linux_compat.py run "appimage/KeyMelier-Linux-${{ matrix.arch }}.AppImage" "${{ matrix.image }}" --out compat
       - name: Result
-        if: always()
+        if: always() && env.KEYMELIER_OUTPUT_BLOCKED != 'true'
         run: python3 tools/linux_compat.py report compat >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
+        if: always() && env.KEYMELIER_OUTPUT_BLOCKED != 'true'
         with:
           name: linux-compat-${{ matrix.arch }}-${{ strategy.job-index }}
           path: compat
@@ -562,11 +584,11 @@ jobs:
   # the release – but no release, no tag and no write access. The checked
   # packages and the report are kept as the artifact "release-rehearsal".
   release-rehearsal:
-    needs: [test, ui, build-macos, build-windows, build-linux, linux-compat]
+    needs: [release-source, test, ui, build-macos, build-windows, build-linux, linux-compat]
     outputs:
       artifact-id: ${{ steps.checked-rc.outputs.artifact-id }}
     # also after a failed job: the report then shows which one (and fails)
-    if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-rc.'))))
+    if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-rc.')))) && !contains(needs.*.outputs.blocked, 'true')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -588,12 +610,12 @@ jobs:
           test "$MAC_SIGNED" = true
           echo "Signed RC rehearsal verified: notarized macOS app and DMG, tested packages. Public RCs are published by the following release-candidate job." >> "$GITHUB_STEP_SUMMARY"
       - name: Report
-        if: always()
+        if: always() && env.KEYMELIER_OUTPUT_BLOCKED != 'true'
         run: |
           if [ -f release-check.md ]; then cat release-check.md >> "$GITHUB_STEP_SUMMARY"; else echo "No report – the preparation failed before the checks (see the step log)." >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: checked-rc
-        if: always()
+        if: always() && env.KEYMELIER_OUTPUT_BLOCKED != 'true'
         with:
           name: release-rehearsal   # does not match KeyMelier-*: never picked up by a release
           path: |
@@ -648,18 +670,27 @@ jobs:
         with:
           directory: rc-release/artifacts
           private-key: ${{ secrets.KEYMELIER_UPDATE_SIGNING_KEY }}
-      - name: Verify the checked files and publish a prerelease
+      - name: Verify the checked files and create a draft prerelease
         env:
           GH_TOKEN: ${{ github.token }}
-          RC_DRAFT_TAG: ${{ vars.RC_DRAFT_TAG }}
-        working-directory: rc-release
         run: |
+          cd rc-release
           test "$(cat artifacts/SOURCE_COMMIT.txt)" = "$GITHUB_SHA"
           (cd artifacts && sha256sum --check SHA256SUMS.txt)
           python3 -c 'from pathlib import Path; p=Path("release-notes.md"); p.write_text("Release candidate for testing. Enable Settings → Updates → Include release candidates to receive future RCs.\n\n" + p.read_text())'
           gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --draft --prerelease --latest=false --title "KeyMelier $GITHUB_REF_NAME" --notes-file release-notes.md
+      - name: Publish the verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RC_DRAFT_TAG: ${{ vars.RC_DRAFT_TAG }}
+        run: |
+          if [ "${RC_DRAFT_TAG:-}" != "$GITHUB_REF_NAME" ]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
+          fi
+      - name: Report draft status
+        env:
+          RC_DRAFT_TAG: ${{ vars.RC_DRAFT_TAG }}
+        run: |
           if [ "${RC_DRAFT_TAG:-}" = "$GITHUB_REF_NAME" ]; then
             echo "Signed candidate retained as a draft for package acceptance." >> "$GITHUB_STEP_SUMMARY"
-          else
-            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
           fi
