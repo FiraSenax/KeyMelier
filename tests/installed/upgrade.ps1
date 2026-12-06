@@ -30,7 +30,13 @@ function Install($stage) {
     Write-Host "$stage $($spec.$stage.tag) $($info.commit), signatures and digest verified"
 }
 function Check-App($stage) {
-    $process = Start-Process -FilePath $exe -PassThru
+    $unavailable = $stage -eq 'unavailable'
+    if ($unavailable) { $env:PYTHON_KEYRING_BACKEND = 'keyring.backends.fail.Keyring' }
+    try {
+        $process = Start-Process -FilePath $exe -PassThru
+    } finally {
+        if ($unavailable) {Remove-Item Env:PYTHON_KEYRING_BACKEND}
+    }
     try {
         $ready = $false
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -44,12 +50,18 @@ function Check-App($stage) {
             $nodes = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
             $count = $nodes.Count
             foreach ($node in $nodes) {
-                if ($node.Current.Name -like '*Everyday key*') {$ready = $true; break}
+                $name = $node.Current.Name
+                if ($name -like '*Everyday key*') {
+                    if ($unavailable) {throw 'History displayed while store was unavailable'}
+                    $ready = $true
+                }
+                if ($unavailable -and $name -like '*Der Verlauf konnte nicht*') {$ready = $true}
             }
             if ($ready) {break}
         }
         if (!$ready) {throw "Fixture label not observed in the app ($count elements)"}
-        Write-Host "$stage loaded a saved label in the real UI"
+        if ($unavailable) { Write-Host 'Observed the credential store warning in the installed app with an unavailable backend' }
+        else { Write-Host "$stage loaded a saved label in the real UI" }
         if (!$process.CloseMainWindow() -or !$process.WaitForExit(20000)) {throw 'App close failed'}
         if ($process.ExitCode -ne 0) {throw 'App exit failed'}
     } finally {
@@ -63,3 +75,13 @@ Check-App baseline
 Install candidate
 Check-App upgrade
 Check-App restart
+$saved = @{}
+foreach ($file in 'settings.json','history.json','history.encrypted') {
+    $saved[$file] = (Get-FileHash (Join-Path $data $file)).Hash
+}
+Check-App unavailable
+foreach ($file in $saved.Keys) {
+    if ((Get-FileHash (Join-Path $data $file)).Hash -ne $saved[$file]) {throw "Changed while store unavailable: $file"}
+}
+Write-Host 'Profile files retained byte-for-byte during store unavailability'
+Check-App recovery
