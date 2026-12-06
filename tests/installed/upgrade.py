@@ -110,12 +110,14 @@ def observe(stage,legacy_present):
             p.wait()
 
 
+(home/"Library/Preferences").mkdir(parents=True)
+(home/"Library/Keychains").mkdir()
 previous = stores("list-keychains")
 default, = stores("default-keychain")
-run(desktop,"init",str(store))
+run(desktop,"init",str(store),env=env)
 try:
-    security("list-keychains","-d","user","-s",store)
-    security("default-keychain","-d","user","-s",store)
+    security("list-keychains","-d","user","-s",store,env=env)
+    security("default-keychain","-d","user","-s",store,env=env)
     for choice in ("list-keychains","default-keychain"):
         path, = stores(choice,env=env)
         assert Path(path).samefile(store)
@@ -134,4 +136,4 @@ try:
 finally:
     security("default-keychain","-d","user","-s",default)
     security("list-keychains","-d","user","-s",*previous)
-    security("delete-keychain",store)
+    security("delete-keychain",store,env=env)
