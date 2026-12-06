@@ -846,6 +846,102 @@ async function main() {
     const csv = await js('window.__lastSave.text');
     assert(csv.startsWith('\ufeff"key"') && csv.split('\r\n').slice(1, -1).every(l => l.startsWith('"Backup key"')), 'only the chosen key');
   });
+  await test('manual retry restores an advertised smart card reader without blocking FIDO', async () => {
+    const result = await callPage(send, async () => {
+      const api = window.pywebview.api, original = api.call;
+      const id = 'reader-retry', token = { ...tokens.get('demo-yk5'), id };
+      const calls = [];
+      let respond;
+      const next = () => new Promise(r => setTimeout(r, 0));
+      const button = () => $('caps').querySelector('[data-retry-card]');
+      try {
+        api.call = (method, args) => {
+          if (method !== 'card_apps' || args.token_id !== id) return original(method, args);
+          calls.push(args);
+          return new Promise(r => { respond = data => r({ok:true, data}); });
+        };
+        tokens.set(id, token);
+        selectToken(id);
+        switchTab('overview');
+        respond({reader:false, apps:{}, code:'no_card', expected_reader:true});
+        await next();
+        if (!button() || !button().offsetWidth || !$('caps').textContent.includes(t('err.no_card'))
+            || keyCapabilities(token).find(c => c.area === 'piv').state !== 'unknown'
+            || !tabAllowed(token, 'security') || tabAllowed(token, 'piv')) return 'visibility';
+        button().focus();
+        button().click();
+        if (document.activeElement !== button() || button().getAttribute('aria-disabled') !== 'true') return 'pending';
+        button().click();
+        respond({reader:false, apps:{}, code:'not_found', expected_reader:true});
+        await next();
+        if (calls.length !== 2 || button().getAttribute('aria-disabled') !== 'false') return 'retry after failure';
+        button().click();
+        respond({reader:true, apps:{piv:true}});
+        await next();
+        if (calls.length !== 3 || button() || !tabAllowed(token, 'piv')
+            || document.activeElement !== $('caps').querySelector('summary')) return 'recovery';
+        return 'ok';
+      } finally {
+        api.call = original;
+        selectToken('demo-yk5');
+        onTokenDisconnected({id});
+      }
+    });
+    assert(result === 'ok', result);
+  });
+  await test('reader retry respects the automatic limit, legacy responses and disconnects', async () => {
+    const result = await callPage(send, async () => {
+      const api = window.pywebview.api, original = api.call;
+      const timer = window.setTimeout, scheduled = [];
+      const id = 'reader-busy', token = { ...tokens.get('demo-yk5'), id };
+      const busy = {reader:true, apps:{}, code:'busy', expected_reader:true};
+      let calls = 0, answer = busy;
+      const next = () => new Promise(r => timer(r,0));
+      const load = () => { cardApps.delete(id); return loadCardApps(token); };
+      try {
+        window.setTimeout = (fn, ms, ...args) => ms === 4000 ? scheduled.push(fn) : timer(fn,ms,...args);
+        api.call = async (method, args) => {
+          if (method !== 'card_apps' || args.token_id !== id) return original(method,args);
+          calls++;
+          return {ok:true, data:await answer};
+        };
+        tokens.set(id, token);
+        await load();
+        for (let n = 1; n <= 3; n++) {
+          if (scheduled.length !== 1 || calls !== n || cardWarning.has(id)) return 'automatic retries';
+          scheduled.shift()();
+          await next();
+        }
+        if (calls !== 4 || scheduled.length || cardWarning.get(id) !== 'failed'
+            || $('caps').querySelector('[data-retry-card]')) return 'limit or wrong selected key';
+        answer = {reader:false, apps:{}, code:'no_card'};
+        await load();
+        if (cardWarning.has(id) || scheduled.length) return 'legacy';
+        answer = busy;
+        cardRetries.delete(id);
+        await load();
+        const before = calls;
+        onTokenDisconnected({id});
+        scheduled.shift()();
+        await next();
+        if (calls !== before || cardApps.has(id) || cardRetries.has(id)) return 'stale timer';
+        tokens.set(id, token);
+        let resolve;
+        answer = new Promise(r => { resolve = r; });
+        const pending = load();
+        onTokenDisconnected({id});
+        resolve(busy);
+        await pending;
+        if (cardApps.has(id) || cardRetries.has(id) || cardWarning.has(id) || scheduled.length) return 'stale reply';
+        return 'ok';
+      } finally {
+        window.setTimeout = timer;
+        api.call = original;
+        if (tokens.has(id)) onTokenDisconnected({id});
+      }
+    });
+    assert(result === 'ok', result);
+  });
   await test('what this key can do: every area with a state; a FIDO 2.0 key says passkeys work by search only', async () => {
     await js('selectToken("demo-yk5"); switchTab("overview")');
     await until('!$("caps").classList.contains("hidden")', 'capability card');

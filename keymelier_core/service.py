@@ -905,7 +905,13 @@ class KeyService:
                 apps["interfaces"] = True
             return {"reader": True, "apps": apps}
         except CardError as e:
-            return {"reader": e.code not in ("no_card", "not_found"), "apps": {}, "code": e.code}
+            result = {"reader": e.code not in ("no_card", "not_found"), "apps": {}, "code": e.code}
+            if usb and "CCID" in usb:
+                # The connected FIDO device explicitly advertises USB CCID.
+                # The UI can offer discovery again without assuming a reader
+                # match or inferring which applications are supported.
+                result["expected_reader"] = True
+            return result
 
     def _remember_inventory(self, record, section, items):
         if self._remember_contents():

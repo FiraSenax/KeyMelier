@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Release the native macOS HID device and its registry service after each FIDO
+  scan and operation. RC4 could lose both connected keys after prolonged
+  polling. Quitting and reopening the app restored access in the observed run.
+- Keep scanning other keys when a macOS device repeatedly reports a busy
+  channel during FIDO initialization. Report busy after three such replies.
+  Allow progressively longer pauses between polls of that device, up to
+  16 seconds, while it stays busy. Opening a session still requires fresh
+  identity checks.
+- Show a message and a retry button in Overview when a connected YubiKey
+  advertises USB CCID and its smart card reader cannot be reached. Retrying
+  checks the reader's identity again. FIDO remains available. Devices without
+  an advertised smart card interface keep their previous display.
+
 ## 1.8.9 — 2026-12-06
 
 RC4 adds PQC function tests and preview smart card support to the 1.8.9

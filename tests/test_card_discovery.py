@@ -30,6 +30,29 @@ class DiscoveryTests(unittest.TestCase):
         with patch.object(self.svc._cards, "_serial_of", side_effect=[cards.CardError("Busy", "busy"), "42"]):
             self.assertEqual(self.svc._cards.find_reader(self.record), "Yubico two")
 
+    def test_unmatched_advertised_reader_is_reported_and_manual_retry_matches_fresh(self):
+        self.record.product_name = "YubiKey OTP+FIDO+CCID"
+        with patch.object(self.svc._cards, "_serial_of", side_effect=["43", None, "43", "42"]), \
+                patch.object(self.svc._cards, "applets", return_value={"piv": True}) as applets:
+            self.assertEqual(self.svc.card_apps("t"), {
+                "reader": False, "apps": {}, "code": "no_card", "expected_reader": True,
+            })
+            applets.assert_not_called()
+            self.assertFalse(self.svc._reader_tokens)
+            self.assertEqual(self.svc.card_apps("t"), {
+                "reader": True, "apps": {"piv": True, "interfaces": True, "otp": True},
+            })
+            applets.assert_called_once_with("Yubico two")
+
+    def test_expected_reader_requires_explicit_usb_capability(self):
+        with patch.object(self.svc, "_card", side_effect=cards.CardError("Unavailable", "no_card")):
+            for name in ("YubiKey", "YubiKey FIDO", "YubiKey FIDO+UNKNOWN+CCID", "Other FIDO+CCID"):
+                with self.subTest(name=name):
+                    self.record.product_name = name
+                    self.assertNotIn("expected_reader", self.svc.card_apps("t"))
+            self.record.product_name = "YubiKey FIDO+CCID"
+            self.assertTrue(self.svc.card_apps("t")["expected_reader"])
+
     def test_no_match_and_duplicate_serial_never_select_a_reader(self):
         for serial, code in (("43", "no_card"), ("42", "ambiguous_key")):
             with patch.object(self.svc._cards, "_serial_of", return_value=serial):

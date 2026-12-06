@@ -1563,6 +1563,7 @@ code.nowrap { white-space: nowrap; font-size: 0.95em; }
 
 /* What this key can do */
 .cap-card { margin-top: 14px; }
+.cap-card > .callout { align-items: flex-start; margin-bottom: 12px; }
 .cap-card summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
 .cap-card summary .check-score { margin-left: auto; }
 .cap-card summary::-webkit-details-marker { display: none; }

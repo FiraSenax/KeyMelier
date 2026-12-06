@@ -221,7 +221,7 @@ class AuditRegressions(unittest.TestCase):
     def test_polling_skips_initial_reader_discovery_and_known_card_operations(self):
         descriptor = SimpleNamespace(path=self.key.path)
         with patch("fido2.hid.list_descriptors", return_value=[descriptor]), \
-             patch("fido2.hid.open_connection") as open_hid:
+             patch("keymelier_core.scanner._hid_backend") as open_hid:
             for mapped in (False, True):
                 self.service._reader_tokens = {"Yubico Reader": self.key.id} if mapped else {}
                 with self.service._hold_reader("Yubico Reader"):
