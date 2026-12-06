@@ -37,6 +37,15 @@ function renderFunctionTest() {
     card.append(uiElement('p', {role: 'status'}, t('mg.loading')));
     return;
   }
+  if (state.infoError) {
+    const retry = uiElement('button', {type: 'button', class: 'btn btn-secondary'}, t('pin.retry'));
+    retry.addEventListener('click', () => {
+      const token = tokens.get(selectedId);
+      if (token && state === functionTests.get(token.id)) loadFunctionTest(token);
+    });
+    card.append(uiElement('p', {role: 'status'}, errorMessage(state.infoError) || t('ft.unavailable')), retry);
+    return;
+  }
   if (!state.algorithms.length) {
     card.append(uiElement('p', {}, t('ft.unavailable')));
     return;
@@ -60,7 +69,7 @@ function renderFunctionTest() {
 async function loadFunctionTest(token) {
   const previous = functionTests.get(token.id);
   if (previous?.running) { renderFunctionTest(); return; }
-  const state = {loading: true, algorithms: previous?.algorithms ?? [-7], needsPin: previous?.needsPin ?? false,
+  const state = {loading: true, algorithms: [], needsPin: false,
     algorithm: previous?.algorithm ?? -7};
   functionTests.set(token.id, state);
   renderFunctionTest();
@@ -69,8 +78,9 @@ async function loadFunctionTest(token) {
     state.algorithms = info.algorithms ?? [-7];
     state.needsPin = !!info.needs_pin;
     if (!state.algorithms.includes(state.algorithm)) state.algorithm = state.algorithms[0];
-  } catch {
-    state.waiting = true; // A busy attestation can temporarily hold the device lock.
+  } catch (e) {
+    state.infoError = e || new Error(t('ft.unavailable'));
+    state.waiting = e?.data?.code === 'busy'; // Refresh after an attestation releases the device.
   }
   state.loading = false;
   if (functionTests.get(token.id) === state && selectedId === token.id) renderFunctionTest();
@@ -86,7 +96,7 @@ function functionTestTouch({id, step}) {
 async function runFunctionTest(pin) {
   const id = selectedId;
   const state = functionTests.get(id);
-  if (!tokens.has(id) || !state || state.loading || state.running || !state.algorithms.includes(state.algorithm)) return;
+  if (!tokens.has(id) || !state || state.loading || state.running || state.infoError || !state.algorithms.includes(state.algorithm)) return;
   clearSecretInputs($('ft-card'));
   state.running = true;
   state.step = 'register';
