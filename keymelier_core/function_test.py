@@ -1,21 +1,35 @@
 """End-to-end function test: register, sign in, verify the signature.
 
-Uses a non-discoverable credential for a fake relying party, so nothing is
-stored on the key (the credential lives only in this test's memory). Needs
-up to two touches; keys that always require user verification also need the
-PIN (or a fingerprint via the key's built-in sensor).
+Requests a non-discoverable credential for the test relying party. Its
+credential ID lives in memory for this run. Registration and sign-in can
+each require a touch, and some keys also require user verification.
 """
 
 import hashlib
-import logging
 import os
 import time
 
+from fido2.cose import CoseKey, ES256
+
 from keymelier_core.auth import AuthError, map_ctap_error
 
-logger = logging.getLogger(__name__)
-
 RP = {"id": "test.keymelier.app", "name": "KeyMelier function test"}
+
+
+def testable_algorithms(ctap2) -> list[int]:
+    """Signature algorithms offered by the device and verifiable locally."""
+    offered = getattr(ctap2.info, "algorithms", None)
+    if not offered:
+        return [ES256.ALGORITHM]  # getInfo algorithms are optional on older authenticators.
+    supported = CoseKey.supported_algorithms()
+    result = []
+    for entry in offered:
+        if not isinstance(entry, dict) or entry.get("type") != "public-key":
+            continue
+        alg = entry.get("alg")
+        if type(alg) is int and alg in supported and alg not in result:
+            result.append(alg)
+    return result
 
 
 def _bound_response(data, require_uv: bool) -> bool:
@@ -35,22 +49,28 @@ def needs_pin(ctap2) -> bool:
     return options.get("clientPin") is True and options.get("makeCredUvNotRqd") is False
 
 
-def run(ctap2, pin: str | None = None, on_touch=None) -> dict:
+def run(ctap2, pin: str | None = None, on_touch=None, *,
+        algorithm: int = ES256.ALGORITHM, on_touch_step=None) -> dict:
     from fido2.ctap import STATUS, CtapError
     from fido2.ctap2.pin import ClientPin
-    from fido2.webauthn import ES256
 
     steps: list[dict] = []
     started = time.monotonic()
 
     def result(user_verified=False):
         return {"ok": len(steps) == 3 and all(s["ok"] for s in steps),
-                "steps": steps, "user_verified": user_verified,
+                "steps": steps, "user_verified": user_verified, "algorithm": algorithm,
                 "seconds": round(time.monotonic() - started, 1)}
 
+    if type(algorithm) is not int or algorithm not in testable_algorithms(ctap2):
+        return {**result(), "error": "Unsupported signature algorithm.", "code": "unsupported"}
+
     def keepalive(status):
-        if status == STATUS.UPNEEDED and on_touch:
-            on_touch()
+        if status == STATUS.UPNEEDED:
+            if on_touch:
+                on_touch()
+            if on_touch_step:
+                on_touch_step("sign_in" if steps else "register")
 
     def uv_param(cdh: bytes, permission):
         if not pin:
@@ -65,12 +85,14 @@ def run(ctap2, pin: str | None = None, on_touch=None) -> dict:
         param, proto = uv_param(cdh, ClientPin.PERMISSION.MAKE_CREDENTIAL)
         user = {"id": os.urandom(16), "name": "function-test", "displayName": "Function test"}
         att = ctap2.make_credential(
-            cdh, RP, user, [{"type": "public-key", "alg": ES256.ALGORITHM}],
+            cdh, RP, user, [{"type": "public-key", "alg": algorithm}],
             options={"rk": False}, pin_uv_param=param, pin_uv_protocol=proto, on_keepalive=keepalive,
         )
         cred = att.auth_data.credential_data
         require_uv = bool(pin) or bool((ctap2.info.options or {}).get("alwaysUv"))
-        registration_ok = bool(cred and cred.credential_id and _bound_response(att.auth_data, require_uv))
+        registration_ok = bool(cred and cred.credential_id and type(cred.public_key.get(3)) is int
+                               and cred.public_key[3] == algorithm
+                               and _bound_response(att.auth_data, require_uv))
         steps.append({"step": "register", "ok": registration_ok})
         if not registration_ok:
             return result()
@@ -102,5 +124,4 @@ def run(ctap2, pin: str | None = None, on_touch=None) -> dict:
         err = map_ctap_error(e)
         if e.code == CtapError.ERR.PUAT_REQUIRED:
             err = AuthError("This key requires the PIN for this test.", "pin_required")
-        return {"ok": False, "steps": steps, "error": err.message, "code": err.code,
-                "seconds": round(time.monotonic() - started, 1)}
+        return {**result(), "error": err.message, "code": err.code}

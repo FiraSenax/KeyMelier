@@ -87,7 +87,7 @@ _FORM_FACTORS = {
 
 
 def read(device, vid: int, pid: int) -> dict | None:
-    """Return {serial, version, form_factor, fips, nfc} or None if unavailable.
+    """Read the manufacturer's identity and firmware details, when available.
 
     Uses the management application directly. yubikit's read_info() is
     avoided on purpose: when the key does not answer it synthesises
@@ -116,6 +116,7 @@ def read(device, vid: int, pid: int) -> dict | None:
     return {
         "serial": str(info.serial) if info.serial else None,
         "version": version,
+        "version_name": info.version_name,
         "form_factor": _FORM_FACTORS.get(getattr(info.form_factor, "name", ""), None),
         "fips": bool(getattr(info, "is_fips", False)),
         "nfc": TRANSPORT.NFC in info.supported_capabilities,

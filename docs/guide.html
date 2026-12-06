@@ -119,8 +119,8 @@ sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</pre>
   <img class="shot" src="img/security.png" alt="Key check tab with advisories, function test and quantum safety">
   <ul>
     <li><b>Security advisories</b>: known vulnerabilities for this model and firmware, from KeyMelier's signed database, which updates itself.</li>
-    <li><b>Function test</b>: registers a test login, signs in and verifies the signature like a real website – nothing is stored on the key.</li>
-    <li><b>Quantum safety</b>: which signature algorithms the key offers; post-quantum ML-DSA is detected automatically once keys support it.</li>
+    <li>In the <b>function test</b>, select a signature algorithm and start the test. Touch the key when prompted for registration and sign-in. KeyMelier verifies the signature locally using the temporary credential's public key.</li>
+    <li><b>Quantum safety</b> lists the FIDO2 algorithms reported by the key, including ML-DSA-44, -65 and -87 where available.</li>
     <li><b>Authenticity test (attestation)</b>: when a key is plugged in, KeyMelier asks it to prove it is the model it claims to be. Touch the key when it blinks. Keys with a PIN may ask for it – enter it here to run the test.</li>
     <li><b>FIDO metadata</b>: certification level and status from the FIDO Alliance.</li>
     <li><b>Data freshness</b>: when the vulnerability database and FIDO metadata were last updated, with <b>Check now</b> and the open-source licenses.</li>

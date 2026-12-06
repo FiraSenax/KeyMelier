@@ -103,6 +103,9 @@ function passkeyGroupNode(rp, creds, st) {
     const userName = uiElement('div', {class: 'pk-user-name'}, main);
     if (sub) userName.append(' ', uiElement('span', {class: 'pk-user-sub'}, '· ' + sub));
     const values = uiElement('dl', {class: 'kv pk-kv'});
+    if (Number.isSafeInteger(c.algorithm)) {
+      values.append(uiElement('dt', {}, t('ft.algorithm')), uiElement('dd', {}, coseName(c.algorithm)));
+    }
     const prot = credProtectLabel(c.cred_protect);
     if (prot) values.append(uiElement('dt', {}, t('pk.protection')), uiElement('dd', {}, prot));
     values.append(uiElement('dt', {}, t('pk.largeBlob')), uiElement('dd', {}, t(c.large_blob ? 'pk.yes' : 'pk.no')));

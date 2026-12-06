@@ -27,6 +27,47 @@ class PivReadSafetyTests(unittest.TestCase):
         self.assertEqual(len(result['slots']),4)
         self.assertTrue(all(s['cert'] is None and s['key'] is None for s in result['slots']))
 
+    def test_preview_version_is_scoped_to_its_connection(self):
+        from yubikit.management import RELEASE_TYPE
+
+        class Session:
+            def __init__(self, conn):
+                self.raw = conn
+                self.configured = self.version
+
+            @property
+            def version(self):
+                return self.raw
+
+        with patch('yubikit.piv.PivSession', Session), patch('yubikit.management.ManagementSession') as mgmt:
+            info = mgmt.return_value.read_device_info.return_value
+            info.version_qualifier = SimpleNamespace(type=RELEASE_TYPE.BETA, version=(6, 0, 0))
+            preview = piv_app._session((0, 0, 1))
+            stable = piv_app._session((5, 2, 7))
+            self.assertEqual(preview.configured, (6, 0, 0))
+            self.assertEqual(stable.configured, (5, 2, 7))
+            mgmt.assert_called_once_with((0, 0, 1))
+
+    def test_pqc_key_without_certificate_is_occupied(self):
+        session = self.session()
+        session.version = (6, 0, 0)
+        def metadata(slot):
+            if slot == 0x95:
+                raise ValueError('unknown key type')
+            raise ApduError(b'', SW.REFERENCE_DATA_NOT_FOUND)
+        session.get_slot_metadata.side_effect = metadata
+        names = ('ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87', 'ML-KEM-512', 'ML-KEM-768', 'ML-KEM-1024')
+        policies = bytes.fromhex('020202010301010401ab')
+        for code, name in enumerate(names, 0xe2):
+            session.protocol.send_apdu.return_value = bytes([1, 1, code]) + policies
+            slot = next(s for s in self.info(session)['slots'] if s['slot'] == '95')
+            self.assertIsNone(slot['cert'])
+            self.assertEqual(slot['key'], dict(type=name, generated=True, pin_policy='once', touch_policy='never'))
+        for raw in (bytes([1, 1, 0xf0]) + policies, bytes([1, 1, 0xe2])):
+            session.protocol.send_apdu.return_value = raw
+            with self.assertRaises(CardError):
+                self.info(session)
+
     def test_read_and_parse_failures_abort_instead_of_returning_empty_slots(self):
         for method, failure in [('get_certificate',OSError('card removed')),
                                 ('get_slot_metadata',ApduError(b'', SW.SECURITY_CONDITION_NOT_SATISFIED))]:
