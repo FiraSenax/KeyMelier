@@ -492,10 +492,67 @@ cp tools/check_macos_hid_lifetime.py "$baseline/tools/"
 python "$baseline/tools/check_macos_hid_lifetime.py" --cycles 32
 ```
 
+## Signed 1.8.9-rc.5 package checks
+
+On 2026-12-06 the [tagged build](https://github.com/FiraSenax/KeyMelier/actions/runs/47707879884)
+at `da0da0cde4be2d7c915a7938878f422363703ac5` produced a draft prerelease.
+The public update channels still offered 1.8.8 and 1.8.9-rc.4 during testing.
+The 24 downloaded files matched their GitHub asset digests. The pinned Ed25519
+key verified the checksum list for the RC5 tag, and all 22 listed files matched,
+including `SOURCE_COMMIT.txt`. The SHA-256 of `SHA256SUMS.txt` was
+`2c823fc1dce6b82d3f32721f78ed160f50a726f0ae52b07e32c9d6eb45dd2b82`.
+
+| Package check | Result | Observation |
+|---|---|---|
+| macOS, arm64 | Passed | Developer ID, stapled notarization and Gatekeeper checks succeeded for the DMG and both copies of the app. The executable and signed resource manifest matched between the ZIP and mounted DMG. The app from the ZIP passed 66 startup checks on macOS 27.2.1, including software verification for all three ML-DSA parameter sets. |
+| Windows, x64 | Passed | Authenticode checks passed for the installer, installed executable and uninstaller. The installed app reported the expected commit and RC tag in its build metadata. |
+| Linux AppImages | Passed | Both images passed the startup tests across all 11 supported distribution and architecture combinations under Xvfb. The signed inventories for both architectures include PySide6 Essentials, Addons and Shiboken 6.12.1, WebEngine and PDF 6.12.1.140, and libbrotli1 1.1.0-2ubuntu0.1. |
+| Existing updater, local files | Passed | Updater code from each of 1.8.8, RC3 and RC4 accepted the draft manifest, signature and four platform installers with locally supplied download responses. Each resulting file matched the draft. Live channel queries from those versions continued to offer the public releases above. |
+| Public RC5 download through the updater | Not tested | Requires a published prerelease. |
+
+### Upgrade from 1.8.8 and recovery of encrypted history
+
+The following checks used disposable hosted runners, synthetic data generated
+with 1.8.8, and the packages identified by the signed checksums of 1.8.8 and
+RC5. The stable app migrated the four test entries before the upgrade. The
+checks covered a restart, retention of the original history, the saved settings
+and the sync device identifier. No physical key was attached to these runners.
+
+| Upgrade check | Result | Observation |
+|---|---|---|
+| [macOS 15, arm64, signed DMGs](https://github.com/FiraSenax/KeyMelier/actions/runs/47709975857) | Passed | Replaced the app in the same directory. With the plaintext fixture moved aside, the RC5 window showed all four entries from the encrypted file. Restored the fixture, restarted, locked the dedicated test keychain and cancelled its unlock prompt. The app displayed the history warning and none of the four entries. The files were unchanged. After unlocking and restarting, all four entries returned. |
+| [Windows Server 2022, x64, signed installers](https://github.com/FiraSenax/KeyMelier/actions/runs/47710413063) | Passed | Installed RC5 over 1.8.8. The window showed a saved label after upgrade and restart. Decrypting via Windows Credential Manager confirmed all four records. Simulating an unavailable provider produced a warning and preserved both history files and settings byte for byte. Restoring the native provider and restarting recovered the label. |
+| Windows, missing history key | Passed | A separate job in the same Windows run started RC5 with an encrypted fixture and its plaintext backup in a clean profile. The native provider was available with no corresponding key. The app warned, withheld the label, left all three files unchanged and created no replacement key. Adding the matching test key to Credential Manager restored the label across two launches and allowed verification of all four encrypted records. A locked Windows desktop session remains untested. |
+| [Ubuntu 24.04, x86-64 and arm64, AppImages](https://github.com/FiraSenax/KeyMelier/actions/runs/47710100810) | Passed | Replaced the AppImage in place on each native architecture. Both apps ran in an isolated X11 session with GNOME Keyring. Locked the collection and cancelled its unlock prompt. The history warning appeared, the test label disappeared and all three files stayed byte-identical. Unlocking the same collection and restarting restored the label. All four decrypted entries matched the fixture. |
+
+### RC5 USB observations on macOS
+
+These checks used macOS 27.2.1 on arm64, a PQC Beta with firmware
+`6.0.0.beta.0` and a Nano with firmware `5.7.4`. The result in each row
+applies to the specified build and devices. The registry observer sampled
+HID clients owned by the test process under the selected FIDO interfaces
+at 20 ms intervals plus processing time. A client count measures open
+connections. The separate getInfo probe checks the replies.
+
+| Build and operation | Result | Observation |
+|---|---|---|
+| Source at `32acc8e`, PQC Beta | Passed | All 2,048 getInfo cycles returned the expected AAGUID and six algorithms. Zero HID clients remained at each checkpoint. With the beta's reader unavailable and passkeys locked, a read without unlocking reported both missing areas, identified passkeys as locked and kept the device connected. |
+| [Mac PR artifact](https://github.com/FiraSenax/KeyMelier/actions/runs/47701778631), reader and algorithm selection | Passed | The Mac job produced an ad-hoc app at merge commit `3ffe694` with PR head `73b5bcd`. The overall run failed on a Linux source download, corrected before tagging. The beta showed an unavailable reader with a retry button, and the Nano appeared without that warning. Each ML-DSA selection showed its own untested status. No function test was started. |
+| Same PR artifact, HID client counts | Passed | In 100,331 samples over 45 minutes, at most one client per key and two in total were present. The observer counted 2,283 distinct beta clients and 2,062 Nano clients. |
+| Same PR artifact, two keys present for 45 minutes | Not tested | At about 43 minutes the beta disappeared from the USB registry and macOS logged a lost hardware connection. The app moved it to history and continued scanning the Nano. The cause of the disconnect is unconfirmed. |
+| Signed RC5, Nano function test selector | Passed | The app displayed firmware 5.7.4. ES256, EdDSA and ES384 each showed their own untested status on selection. No signature was requested. |
+| Signed RC5, Nano polling for 45 minutes | Passed | All 104,092 samples found the Nano. The observer counted 2,311 distinct clients, at most one at a time. The last new client appeared at 2,699.44 s. After 45 minutes the Overview tab opened and showed five available areas. After the app exited it owned no HID clients. An independent INIT and getInfo returned the three expected algorithms and released its client. |
+| Signed RC5, beta and Nano together for 45 minutes | Not tested | The beta was absent from the USB registry throughout the signed run. |
+| Signed RC5, beta reader after reconnect | Not tested | Requires the beta to return to the USB registry. Check PIV, OATH, OTP and OpenPGP on the same connected key. |
+| Signed RC5, ML-DSA-44, -65 and -87 on the beta | Not tested | For each algorithm use the function test with both touches. Record registration, sign-in and local signature verification separately for each selection. The signed RC4 result for ML-DSA-44 belongs to the earlier package. |
+| RC5 packages on Windows and Linux, physical PQC Beta | Not tested | Requires hardware on the respective hosts. |
+
 ## Matrix
 
 | Operating system + version | KeyMelier (version/commit) | Key model | Firmware | Detection | Read functions | Cancel + reconnect | Result | Date, notes |
 |---|---|---|---|---|---|---|---|---|
+| macOS 27.2.1, arm64 | 1.8.9-rc.5 signed / da0da0c | YubiKey Nano | 5.7.4 | Passed | Not tested | Not tested | Passed for detection and prolonged polling | 2026-12-06 – The Nano remained present for 45 minutes with at most one FIDO client. The app showed its firmware and three algorithms. The separate getInfo probe after exit succeeded. PIN-assisted reads and signatures remain open. |
+| macOS 27.2.1, arm64 | 1.8.9-rc.5 signed / da0da0c | YubiKey PQC Beta | 6.0.0.beta.0 | Not tested | Not tested | Not tested | Not tested | 2026-12-06 – The beta left the USB registry during the preceding PR test and was absent throughout the signed run. A two-key run, reader recovery and all three ML-DSA function tests remain open in RC5. |
 | macOS 27.2.1, arm64 | 1.8.9-rc.4 signed / c7e4224 | YubiKey PQC Beta alongside YubiKey Nano | 6.0.0.beta.0 | Failed | Not tested | Not tested | Failed | 2026-12-06 – After initial detection the signed app accumulated 2,038 native HID clients and lost both connections. Relaunching restored detection. PIV, OATH, OTP and OpenPGP views loaded. The full PIN-assisted read remains open. After an initial declined registration, the owner completed ML-DSA-44 registration, sign-in and local signature verification in 5.3 s. ML-DSA-65 and -87 in this package remain open. |
 | Windows | 1.8.9-rc.4 signed / c7e4224 | YubiKey PQC Beta | 6.0.0.beta.0 | Not tested | Not tested | Not tested | Not tested | Physical key tests in the signed Windows package are pending. |
 | Linux | 1.8.9-rc.4 AppImage / c7e4224 | YubiKey PQC Beta | 6.0.0.beta.0 | Not tested | Not tested | Not tested | Not tested | Physical key tests in both release AppImages are pending. |
