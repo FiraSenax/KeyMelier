@@ -1,0 +1,41 @@
+name: Installed Windows upgrade acceptance
+on:
+  push:
+    branches: [codex/rc5-install-check]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  upgrade:
+    if: github.repository == 'FiraSenax/KeyMelier'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: python -I -S tools/build_output_guard.py pwsh {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14.10'
+      - id: inputs
+        run: |
+          $manifest = Get-Content tests/installed/inputs.json | ConvertFrom-Json
+          "run=$($manifest.run)" | Out-File $env:GITHUB_OUTPUT -Append
+          python -m pip install --require-hashes -r requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.inputs.outputs.run }}
+          name: KeyMelier-Windows
+          path: candidate
+      - name: Download the public stable installer
+        run: |
+          $name = 'KeyMelier-Windows-Setup.exe'
+          New-Item -Type Directory stable
+          Invoke-WebRequest "https://github.com/FiraSenax/KeyMelier/releases/download/v1.8.8/$name" -OutFile "stable/$name"
+      - name: Install 1.8.8, upgrade in place and restart
+        shell: python -I -S tools/build_output_guard.py powershell {0}
+        run: .\tests\installed\upgrade.ps1
