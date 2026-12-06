@@ -237,3 +237,10 @@ notices and supply the source archives. The source check now validates the
 separate wheel and module versions in the lock and during packaging. Check
 startup, Qt library replacement, notices, SBOM and distribution compatibility
 on both Linux architectures before inclusion in a release.
+
+During the RC5 [ARM64 build](https://github.com/FiraSenax/KeyMelier/actions/runs/47701778631/job/146247900604)
+the musl origin was unreachable despite retries. Retrieve the unmodified
+musl 1.2.6 archive from the [Alpine 3.24 distfiles mirror](https://distfiles.alpinelinux.org/distfiles/v3.24/musl-1.2.6.tar.gz)
+for the corresponding sources. Its 1,082,499 bytes matched the existing
+SHA-256 pin. The original license provenance, Alpine build inputs,
+version and download validation are unchanged.
