@@ -28,17 +28,80 @@ static int found(NSString *s) {
     return result;
 }
 
+static BOOL pressCancel(AXUIElementRef e,int depth){
+    if(depth>20) return NO;
+    CFTypeRef title=NULL,role=NULL;
+    AXUIElementCopyAttributeValue(e,kAXRoleAttribute,&role);
+    AXUIElementCopyAttributeValue(e,kAXTitleAttribute,&title);
+    BOOL cancel=title && role && CFEqual(role,kAXButtonRole) && CFEqual(title,CFSTR("Cancel"));
+    if(title)CFRelease(title);
+    if(role)CFRelease(role);
+    if(cancel) return AXUIElementPerformAction(e,kAXPressAction)==kAXErrorSuccess;
+    CFTypeRef children=NULL;
+    AXUIElementCopyAttributeValue(e,kAXChildrenAttribute,&children);
+    if(!children)return NO;
+    BOOL done=NO;
+    if(CFGetTypeID(children)==CFArrayGetTypeID()){
+        for(id c in (__bridge NSArray *)children)if(pressCancel((__bridge AXUIElementRef)c,depth+1)){done=YES;break;}
+    }
+    CFRelease(children);
+    return done;
+}
+
+static int dismiss(void){
+    // In the disposable runner cancel only a prompt that identifies our test store.
+    for(NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications){
+        if([app.bundleIdentifier caseInsensitiveCompare:@"com.apple.securityagent"]!=NSOrderedSame || !app.bundleIdentifier)continue;
+        AXUIElementRef a=AXUIElementCreateApplication(app.processIdentifier);
+        CFTypeRef wins=NULL;
+        AXUIElementCopyAttributeValue(a,kAXWindowsAttribute,&wins);
+        CFRelease(a);
+        if(!wins) continue;
+        BOOL done=NO;
+        if(CFGetTypeID(wins)==CFArrayGetTypeID())for(id w in (__bridge NSArray *)wins){
+            AXUIElementRef win=(__bridge AXUIElementRef)w;
+            NSMutableString *s=[NSMutableString new];
+            int budget=40;
+            inspect(win,s,0,&budget);
+            if([s localizedCaseInsensitiveContainsString:@"fixture-keymelier-rc5"] &&
+               [s localizedCaseInsensitiveContainsString:@"keychain"] && pressCancel(win,0)){
+                done=YES;break;
+            }
+        }
+        CFRelease(wins);
+        if(done)return 0;
+    }
+    return 3;
+}
+
 int main(int argc,char **argv) {
  @autoreleasepool {
     const char *host=getenv("RUNNER_ENVIRONMENT");
     if(!host||strcmp(host,"github-hosted")||argc!=3) return 2;
     if(!strcmp(argv[1],"init")){
         uint8_t pwd[32];
-        arc4random_buf(pwd,sizeof(pwd));
+        if(fread(pwd,1,32,stdin)!=32) return 1;
         SecKeychainRef k=NULL;
         OSStatus e=SecKeychainCreate(argv[2],sizeof(pwd),pwd,false,NULL,&k);
         if(e!=errSecSuccess)return 1;
         e=SecKeychainUnlock(k,sizeof(pwd),pwd,true);
+        CFRelease(k);
+        return e==errSecSuccess?0:1;
+    }
+    if(!strcmp(argv[1],"dismiss")) return dismiss();
+    if(!strcmp(argv[1],"unlock") || !strcmp(argv[1],"state")){
+        SecKeychainRef k=NULL;
+        OSStatus e=SecKeychainOpen(argv[2], &k);
+        if(e!=errSecSuccess)return 1;
+        if(!strcmp(argv[1],"unlock")){
+            uint8_t pwd[32];
+            if(fread(pwd,1,32,stdin)!=32){CFRelease(k);return 1;}
+            e=SecKeychainUnlock(k,sizeof(pwd),pwd,true);
+        } else {
+            SecKeychainStatus status;
+            e=SecKeychainGetStatus(k,&status);
+            if(e==errSecSuccess) puts(status&kSecUnlockStateStatus?"unlocked":"locked");
+        }
         CFRelease(k);
         return e==errSecSuccess?0:1;
     }

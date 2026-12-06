@@ -21,7 +21,8 @@ profile = home/"keymelier"
 profile.mkdir(parents=True)
 installed = temp/"Applications/KeyMelier.app"
 installed.parent.mkdir()
-store = temp/"fixture.keychain-db"
+store = temp/"fixture-keymelier-rc5.keychain-db"
+test_password = os.urandom(32)
 env = {**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home)}
 for name in ("settings.json","history.json"):
     shutil.copyfile(fixture/name,profile/name)
@@ -69,7 +70,15 @@ def install(stage):
     print("Installed", spec[stage]["tag"], data["commit"])
 
 
-def observe(stage,legacy_present):
+def locked_state():
+    v = subprocess.check_output([desktop,"state",store],env=env,timeout=5).strip()
+    assert v in [b"locked",b"unlocked"]
+    return v == b"locked"
+
+
+def observe(stage,legacy_present,locked=False):
+    assert locked_state()==locked
+    dismissed=0
     print("Launching",stage)
     p=subprocess.Popen([installed/"Contents/MacOS/KeyMelier"],env=env,cwd=home,stdout=null)
     ui=None
@@ -79,19 +88,30 @@ def observe(stage,legacy_present):
         while time.monotonic()<until:
             time.sleep(1)
             assert p.poll() is None,p.returncode
+            if locked:
+                c=subprocess.run([desktop,"dismiss",str(p.pid)],timeout=5)
+                assert c.returncode in (0,3)
+                dismissed+=c.returncode==0
             r=subprocess.run([desktop,"observe",str(p.pid)],capture_output=True,text=True,timeout=12)
             if r.returncode==3:
                 continue
             assert r.returncode==0
             ui = list(map(int,r.stdout.split()))
             observed |= ui[2]|ui[3]
-            assert observed&16==0,"credential store warning"
-            if observed&1:
+            if locked:
+                assert observed&15==0,"history visible while store locked"
+            else:
+                assert observed&16==0,"credential store warning"
+            if observed==(16 if locked else 15):
                 break
             if not ui[0] and not ui[1]:
                 break
         print("Desktop permissions and observed labels",ui)
-        assert observed&1,"No fixture label observed"
+        assert observed==(16 if locked else 15),f"unexpected visible state after {dismissed} cancellations"
+        if locked:
+            print("Native lock warning observed after",dismissed,"cancellations")
+        else:
+            print("All four history entries observed in the installed app")
         run(desktop,"close",str(p.pid))
         assert p.wait(timeout=15)==0
         assert encrypted.stat().st_size>1000
@@ -102,8 +122,10 @@ def observe(stage,legacy_present):
         settings=json.loads((profile/"settings.json").read_bytes())
         for k,v in expected.items():
             assert settings[k]==v,k
-        security("find-generic-password","-s","KeyMelier","-a","history-encryption-v1",store)
-        print("Verified settings, sync identity and presence of synthetic history item in the test keychain")
+        assert locked_state()==locked
+        if not locked:
+            security("find-generic-password","-s","KeyMelier","-a","history-encryption-v1",store)
+        print("Verified settings, sync identity and keychain state")
     finally:
         if p.poll() is None:
             p.kill()
@@ -114,7 +136,7 @@ def observe(stage,legacy_present):
 (home/"Library/Keychains").mkdir()
 previous = stores("list-keychains")
 default, = stores("default-keychain")
-run(desktop,"init",str(store),env=env)
+run(desktop,"init",str(store),env=env,input=test_password)
 try:
     security("list-keychains","-d","user","-s",store,env=env)
     security("default-keychain","-d","user","-s",store,env=env)
@@ -133,6 +155,14 @@ try:
     observe("restart",True)
     assert encrypted.read_bytes()==saved
     print("Encrypted history unchanged after upgrade and restart")
+    settings=(profile/"settings.json").read_bytes()
+    security("lock-keychain",store,env=env)
+    observe("locked",True,locked=True)
+    assert encrypted.read_bytes()==saved and (profile/"settings.json").read_bytes()==settings
+    run(desktop,"unlock",str(store),env=env,input=test_password)
+    observe("recovered",True)
+    assert encrypted.read_bytes()==saved
+    print("Four labels recovered from the same unchanged history after native unlock")
 finally:
     security("default-keychain","-d","user","-s",default)
     security("list-keychains","-d","user","-s",*previous)
