@@ -71,7 +71,7 @@ def render() -> str:
 </head>
 <body>
 <main>
-  <p><a href="index.html">KeyMelier</a> · <a href="guide.html">Documentation</a></p>
+  <p><a href="https://frank.cloud/projects/keymelier">KeyMelier</a> · <a href="index.html">Downloads</a> · <a href="guide.html">Documentation</a></p>
   <h1>Tested security keys</h1>
   <p>Which keys KeyMelier was tested with by hand, on which system, and what worked. {tested} of {len(rows)} combinations have a result;
   <b>Not tested</b> means nobody has reported it yet – it does not mean it fails. Every FIDO2 key should be detected;
