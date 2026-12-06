@@ -1,0 +1,19 @@
+{
+  "run": "47707879884",
+  "stable": {
+    "tag": "v1.8.8",
+    "commit": "630609d1c1331b459c18d1f461e05f6c78731116",
+    "images": {
+      "aarch64": "2649685bcdf29c1caec1ca5be1baec3e63e98a47124c024b7c874d05fe244a53",
+      "x86_64": "edeedca9b67a8c91861fb614660e65cc1627eb77aeb5de9d0d9440a5e245b747"
+    }
+  },
+  "candidate": {
+    "tag": "v1.8.9-rc.5",
+    "commit": "da0da0cde4be2d7c915a7938878f422363703ac5",
+    "images": {
+      "aarch64": "2f3d44c921806df51c8430319c4d14bd3bedfe80c894b85a4b4d215f8be1d1c1",
+      "x86_64": "b7a309a83ebc49c161827557d1347003bc073483fde60b286317c842a2861a7a"
+    }
+  }
+}

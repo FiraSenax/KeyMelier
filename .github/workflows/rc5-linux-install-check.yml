@@ -1,0 +1,61 @@
+name: AppImage upgrade and locked GNOME Keyring
+on:
+  push:
+    branches: [codex/rc5-linux-install-check]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  upgrade:
+    if: github.repository == 'FiraSenax/KeyMelier'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    env:
+      ARCH: ${{ matrix.arch }}
+    defaults:
+      run:
+        shell: python -I -S tools/build_output_guard.py bash {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: spec
+        run: |
+          set -eu
+          echo "run=$(jq -r .run tests/installed/inputs.json)" >> "$GITHUB_OUTPUT"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-cryptography python3-secretstorage python3-keyring gnome-keyring gcr xvfb xauth dbus-x11 xdotool openbox wmctrl imagemagick tesseract-ocr tesseract-ocr-deu libxcb-cursor0 libxkbcommon-x11-0 libnss3 libasound2t64 libpcsclite1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.spec.outputs.run }}
+          name: KeyMelier-Linux-${{ matrix.arch }}
+          path: candidate
+      - name: Fetch the stable image and verify both package digests
+        run: |
+          set -eu
+          name="KeyMelier-Linux-$ARCH.AppImage"
+          mkdir stable
+          curl -fsSL --retry 3 "https://github.com/FiraSenax/KeyMelier/releases/download/v1.8.8/$name" -o "stable/$name"
+          for img in stable candidate; do
+            expected=$(jq -r --arg img "$img" --arg arch "$ARCH" '.[$img].images[$arch]' tests/installed/inputs.json)
+            printf '%s  %s\n' "$expected" "$img/$name" | sha256sum -c
+          done
+      - name: Upgrade, lock the collection, cancel the prompt and recover
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          export HOME="$(mktemp -d "$RUNNER_TEMP/keymelier.XXXXXXXX")"
+          export XDG_DATA_HOME="$HOME/.local/share" XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
+          export XDG_RUNTIME_DIR="$HOME/run"
+          mkdir "$XDG_RUNTIME_DIR"
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 -u tests/installed/upgrade.py
