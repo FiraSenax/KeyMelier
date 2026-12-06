@@ -33,3 +33,13 @@ test('browser exit stops polling', async () => {
 test('reports a permanent read error immediately', async () => {
   await assert.rejects(waitForPage(() => { throw err('EACCES'); }, () => true, assert.fail, assert.fail), /EACCES/);
 });
+
+test('a timed-out target list request can recover within the startup deadline', async () => {
+  let attempts = 0;
+  const result = await waitForPage(() => '42001\n', () => attempts < 2, async () => {
+    if (++attempts === 1) throw err('ABORT_ERR');
+    return [page];
+  }, noDelay);
+  assert.equal(result, page);
+  assert.equal(attempts, 2);
+});

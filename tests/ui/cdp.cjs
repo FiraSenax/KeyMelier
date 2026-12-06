@@ -111,7 +111,7 @@ async function waitForPage(readPortFile, active, list = httpJson, pause = sleep)
         if (page) return page;
       }
     } catch (err) {
-      if (!['ENOENT', 'ECONNREFUSED', 'ECONNRESET'].includes(err.code)) throw err;
+      if (!['ENOENT', 'ECONNREFUSED', 'ECONNRESET', 'ABORT_ERR'].includes(err.code)) throw err;
     }
     await pause(100);
   }

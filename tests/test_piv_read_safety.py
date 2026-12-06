@@ -8,6 +8,41 @@ from keymelier_core import piv_app
 from keymelier_core.cards import CardError
 
 
+class CertificateAlgorithmTests(unittest.TestCase):
+    def test_preview_oids_are_labeled_without_decoding_public_keys(self):
+        from cryptography.x509 import ObjectIdentifier
+
+        cases = {
+            "2.16.840.1.101.3.4.3.17": "ML-DSA-44",
+            "2.16.840.1.101.3.4.3.18": "ML-DSA-65",
+            "2.16.840.1.101.3.4.3.19": "ML-DSA-87",
+            "2.16.840.1.101.3.4.4.1": "ML-KEM-512",
+            "2.16.840.1.101.3.4.4.2": "ML-KEM-768",
+            "2.16.840.1.101.3.4.4.3": "ML-KEM-1024",
+        }
+        for oid, expected in cases.items():
+            with self.subTest(oid=oid):
+                cert = Mock(public_key_algorithm_oid=ObjectIdentifier(oid))
+                cert.public_key.side_effect = AssertionError("Label should be available from the OID")
+                self.assertEqual(piv_app._certificate_algorithm(cert), expected)
+                cert.public_key.assert_not_called()
+
+    def test_classical_certificate_labels_preserve_key_sizes_and_curves(self):
+        from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+        from cryptography.x509 import ObjectIdentifier
+
+        cases = [
+            ("1.2.840.113549.1.1.1", rsa.generate_private_key(65537, 2048), "RSA 2048"),
+            ("1.2.840.10045.2.1", ec.generate_private_key(ec.SECP256R1()), "ECC P-256"),
+            ("1.2.840.10045.2.1", ec.generate_private_key(ec.SECP384R1()), "ECC P-384"),
+            ("1.3.101.112", ed25519.Ed25519PrivateKey.generate(), "Ed25519"),
+        ]
+        for oid, key, expected in cases:
+            with self.subTest(label=expected):
+                cert = SimpleNamespace(public_key_algorithm_oid=ObjectIdentifier(oid), public_key=key.public_key)
+                self.assertEqual(piv_app._certificate_algorithm(cert), expected)
+
+
 class PivReadSafetyTests(unittest.TestCase):
     def session(self):
         session = Mock(version=(5,7,0))
