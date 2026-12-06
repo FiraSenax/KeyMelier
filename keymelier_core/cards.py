@@ -25,6 +25,40 @@ class CardError(PinError):
     """User-facing smart card error."""
 
 
+def applet_session(conn, session_type):
+    """Resolve the YubiKey preview version within this smart card connection."""
+    from yubikit.core import ApplicationNotAvailableError
+    from yubikit.management import ManagementSession, RELEASE_TYPE
+
+    placeholder = (0, 0, 1)
+    session = session_type(conn)
+    if session.version != placeholder:
+        return session
+
+    # Selecting management deselects the original applet. Even a generic
+    # card with a literal version 0.0.1 needs its applet selected again.
+    try:
+        qualifier = ManagementSession(conn).read_device_info().version_qualifier
+    except ApplicationNotAvailableError:
+        return session_type(conn)
+    if qualifier.type == RELEASE_TYPE.FINAL or qualifier.version < (5, 3, 0):
+        return session_type(conn)
+
+    class PreviewSession(session_type):
+        @property
+        def version(self):
+            # The SDK configures APDUs and capabilities during construction.
+            raw = super().version
+            return qualifier.version if raw == placeholder else raw
+
+    session = PreviewSession(conn)
+    # The pinned OpenPGP SDK checks the backing version directly on some
+    # error paths. Keep it consistent with the public version on this object.
+    if getattr(session, "_version", None) == placeholder:
+        session._version = qualifier.version
+    return session
+
+
 # Applications KeyMelier can show, with the AID used to detect them
 def _aids():
     from yubikit.core.smartcard import AID
@@ -127,6 +161,10 @@ class Cards:
             with self.connect(reader, timeout=3.0) as conn:
                 info = ManagementSession(conn).read_device_info()
                 return str(info.serial) if info.serial else None
+        except CardError as error:
+            if error.code in ("busy", "card_in_use", "card_error"):
+                raise
+            return None
         except Exception as e:
             logger.debug("Could not read serial via %s: %s", reader, type(e).__name__)
             return None
@@ -142,7 +180,20 @@ class Cards:
         if yubikey:
             candidates = [name for name in readers if "yubico" in name.lower()]
             if record.serial_number:
-                matches = [name for name in candidates if self._serial_of(name) == str(record.serial_number)]
+                matches = []
+                pending = None
+                for name in candidates:
+                    try:
+                        serial = self._serial_of(name)
+                    except CardError as error:
+                        pending = error
+                        continue
+                    if serial == str(record.serial_number):
+                        matches.append(name)
+                if not matches and pending is not None:
+                    # card_apps can retry when automatic attestation owns
+                    # the device. Reporting no reader would hide the tabs.
+                    raise pending
                 if len(matches) > 1:
                     raise CardError("Two devices report the same serial number – refusing to continue.",
                                     "ambiguous_key")

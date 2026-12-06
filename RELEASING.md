@@ -151,6 +151,17 @@ unsigned branch builds remain available.
 An eligible RC tag automatically publishes a public GitHub prerelease after
 all checks pass. No second manual build is required. Do not move an existing RC tag; use
 `rc.2`, `rc.3`, etc. for fixes.
+
+For package acceptance before public availability, set the repository variable
+`RC_DRAFT_TAG` to the full planned tag **before** pushing it. Confirm its value
+with `gh variable get RC_DRAFT_TAG`. An exact match keeps the fully verified
+GitHub prerelease in draft. The Git tag itself is public. Other tags keep the
+existing publication behavior. After the build, confirm the draft's tag and
+commit, then download and test its signed assets. On acceptance, publish those
+same files with `gh release edit "$tag" --draft=false --prerelease --latest=false`.
+Clear the variable if it still matches. If acceptance fails, keep the candidate
+unpublished and prepare a new tag for the corrected commit.
+
 The native package version remains numeric, for example `1.8.7`. New builds also
 record the verified RC tag in `data/build.json`, so the app can compare
 `1.8.7-rc.2 < 1.8.7-rc.3 < 1.8.7`. The source commit, Actions run and

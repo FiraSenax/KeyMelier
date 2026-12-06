@@ -5,16 +5,19 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec
-from fido2.cose import ES256
+from cryptography.hazmat.primitives.asymmetric import ec, mldsa
+from fido2.cose import CoseKey
 from fido2.webauthn import AttestedCredentialData, AuthenticatorData
 from keymelier_core import function_test
 
 
 class FunctionTestTests(unittest.TestCase):
-    def device(self, *, stage=None, wrong_rp=False, missing_up=False, wrong_id=False, bad_sig=False, always_uv=False, flags_extra=0):
-        key = ec.generate_private_key(ec.SECP256R1())
-        cred = AttestedCredentialData.create(bytes(16), b'test-credential', ES256.from_cryptography_key(key.public_key()))
+    def device(self, *, stage=None, wrong_rp=False, missing_up=False, wrong_id=False,
+               bad_sig=False, always_uv=False, flags_extra=0, algorithm=-7):
+        key_types = {-48: mldsa.MLDSA44PrivateKey, -49: mldsa.MLDSA65PrivateKey, -50: mldsa.MLDSA87PrivateKey}
+        key = ec.generate_private_key(ec.SECP256R1()) if algorithm == -7 else key_types[algorithm].generate()
+        public_key = CoseKey.for_alg(algorithm).from_cryptography_key(key.public_key())
+        cred = AttestedCredentialData.create(bytes(16), b'test-credential', public_key)
         rp = hashlib.sha256(function_test.RP['id'].encode()).digest()
         F = AuthenticatorData.FLAG
         def data(which):
@@ -26,8 +29,9 @@ class FunctionTestTests(unittest.TestCase):
                 cred if which == 'register' else b'')
         def assertion(rp_id, cdh, **kwargs):
             auth_data = data('sign_in')
-            sig = key.sign(bytes(auth_data)+cdh, ec.ECDSA(hashes.SHA256()))
-            return SimpleNamespace(auth_data=auth_data, signature=b'bad' if bad_sig else sig,
+            message = bytes(auth_data) + cdh + (b'other' if bad_sig else b'')
+            sig = key.sign(message, ec.ECDSA(hashes.SHA256())) if algorithm == -7 else key.sign(message)
+            return SimpleNamespace(auth_data=auth_data, signature=sig,
                 credential={'type':'public-key', 'id':b'other' if wrong_id else cred.credential_id})
         return SimpleNamespace(info=SimpleNamespace(options={'alwaysUv':always_uv}),
             make_credential=Mock(return_value=SimpleNamespace(auth_data=data('register'))),
@@ -40,6 +44,37 @@ class FunctionTestTests(unittest.TestCase):
         self.assertTrue(result['ok'])
         self.assertFalse(result['user_verified'])
         self.assertEqual(len(result['steps']), 3)
+        self.assertEqual(result['algorithm'], -7)
+
+    def test_ml_dsa_requires_signature_over_current_assertion(self):
+        for alg in (-48, -49, -50):
+            for valid in (True, False):
+                with self.subTest(alg=alg, valid=valid):
+                    device = self.device(algorithm=alg, bad_sig=not valid)
+                    offered = [{'type': 'public-key', 'alg': alg}]
+                    device.info.algorithms = offered
+                    result = function_test.run(device, algorithm=alg)
+                    self.assertEqual(device.make_credential.call_args.args[3], offered)
+                    self.assertEqual(device.make_credential.call_args.kwargs['options'], {'rk': False})
+                    self.assertEqual(result['algorithm'], alg)
+                    self.assertEqual(result['ok'], valid)
+                    self.assertEqual(result['steps'][-1], {'step': 'signature', 'ok': valid})
+
+    def test_different_returned_algorithm_fails_at_registration(self):
+        device = self.device()
+        device.info.algorithms = [{'type': 'public-key', 'alg': -48}]
+        result = function_test.run(device, algorithm=-48)
+        self.assertEqual(result['steps'], [{'step': 'register', 'ok': False}])
+        device.get_assertion.assert_not_called()
+
+    def test_only_offered_verifiable_algorithms_can_start(self):
+        device = self.device()
+        self.assertEqual(function_test.testable_algorithms(device), [-7])
+        device.info.algorithms = [{'type': 'public-key', 'alg': a} for a in (-49, -7, -49, -999, '-50')]
+        self.assertEqual(function_test.testable_algorithms(device), [-49, -7])
+        for alg in (-48, -999, '-49', -49.0, None):
+            self.assertEqual(function_test.run(device, pin='test', algorithm=alg)['code'], 'unsupported')
+        device.make_credential.assert_not_called()
 
     def test_request_binding_and_presence_on_both_responses(self):
         for stage in ('register', 'sign_in'):

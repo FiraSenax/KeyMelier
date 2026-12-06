@@ -843,13 +843,16 @@ class KeyService:
     def function_test_info(self, token_id: str) -> dict:
         from keymelier_core import function_test
         with self._scanner.session(token_id, refresh=False) as (_record, ctap2):
-            return {"needs_pin": function_test.needs_pin(ctap2)}
+            return {"needs_pin": function_test.needs_pin(ctap2),
+                    "algorithms": function_test.testable_algorithms(ctap2)}
 
-    def function_test(self, token_id: str, pin: str | None = None) -> dict:
+    def function_test(self, token_id: str, pin: str | None = None, algorithm: int = -7) -> dict:
         from keymelier_core import function_test
         with self._scanner.session(token_id, timeout=UNLOCK_WAIT, refresh=False) as (record, ctap2):
-            result = function_test.run(ctap2, pin=pin or None,
-                                       on_touch=lambda: self.emit("test_touch", {"id": token_id}))
+            result = function_test.run(
+                ctap2, pin=pin or None, algorithm=algorithm,
+                on_touch_step=lambda step: self.emit("test_touch", {"id": token_id, "step": step}),
+            )
         self._log(record, "function_test", passed=bool(result["ok"]))
         return result
 
@@ -897,7 +900,7 @@ class KeyService:
             record, reader = self._card(token_id)
             apps = self._cards.applets(reader)
             if _is_yubikey(record):
-                # OTP lives on the keyboard interface, not the smart card
+                # The OTP tab requires the USB keyboard application for its writes.
                 apps["otp"] = usb is None or "OTP" in usb
                 apps["interfaces"] = True
             return {"reader": True, "apps": apps}
@@ -1112,8 +1115,25 @@ class KeyService:
 
     def otp(self, token_id: str) -> dict:
         record = self._yubikey(token_id)
-        with self._otp_lock, self._otp_hold(token_id):
-            data = yubikey_apps.otp_status(record.serial_number)
+        with self._otp_lock:
+            try:
+                with self._otp_hold(token_id):
+                    data = yubikey_apps.otp_status(record.serial_number)
+            except CardError as error:
+                if (error.code != "otp_permission" or not record.serial_number
+                        or not yubikey_apps.platform_needs_input_monitoring()):
+                    raise
+                # Only the status view can use the smart card interface. The
+                # keyboard hold has ended. Cards.connect holds the reader and
+                # pauses polling, and the read checks the serial on that handle.
+                try:
+                    _, reader = self._card(token_id)
+                    with self._cards.connect(reader) as conn:
+                        data = yubikey_apps.otp_card_status(conn, record.serial_number)
+                except CardError as alternate:
+                    if alternate.code in ("ambiguous_key", "not_found", "busy"):
+                        raise
+                    raise error from None
         data["input_monitoring"] = yubikey_apps.platform_needs_input_monitoring()
         self._remember_inventory(record, "otp", [
             {"otp_slot": s["slot"]} for s in data["slots"] if s["configured"]])

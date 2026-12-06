@@ -59,9 +59,9 @@ https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authen
   GitHub retains successful claim outputs. Both the job and controller require
   the first workflow attempt.
 
-A separate source-collection runner checks out the exact head without the
-Copilot secret and copies only allowed regular source/test files into an
-artifact. The Copilot job never checks out the PR. It downloads this plain
+A separate runner fetches the exact reviewed commit anonymously from the public
+repository. It copies only allowed regular source and test blobs from Git into
+an artifact. The PR tree stays in the Git object database. The Copilot job never checks out the PR. It downloads this plain
 source by its fixed artifact ID and validates the file allowlist again.
 
 The CLI gets five minutes and a 25-credit soft response limit. It can read and
@@ -77,8 +77,10 @@ edits, new source modules, and changes exceeding eight files, 400 changed lines
 or a 100-KB patch. New regression tests are allowed. It never executes PR code
 with the Copilot secret present.
 
-A separate runner applies the proposal to its exact head and runs backend,
-lint and static UI checks without the Copilot secret. The entire workflow uses
+A separate runner with empty repository permissions applies the proposal to
+the Git index of its exact head. Only this runner materializes the validated
+tree for backend, lint and static UI checks. The publisher rechecks freshness
+and validates the original proposal in the index without a working tree. The entire workflow uses
 only the `issue_comment` trigger, which GitHub grants read-only access to the
 default-branch cache scope. It cannot poison caches used by main or releases.
 Node's automatic dependency caching is disabled as well. Manual inspection is

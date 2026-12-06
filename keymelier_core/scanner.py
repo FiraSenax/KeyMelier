@@ -69,7 +69,7 @@ def _apply_vendor_info(record: "TokenRecord", details: Optional[dict]) -> None:
     if version:
         major, minor, patch = (list(version) + [0, 0, 0])[:3]
         record.firmware_version_raw = (major << 16) | (minor << 8) | patch
-        record.firmware_version_str = f"{major}.{minor}.{patch}"
+        record.firmware_version_str = details.get("version_name") or f"{major}.{minor}.{patch}"
     record.form_factor = details.get("form_factor") or record.form_factor
     record.fips = details.get("fips", False)
     record.nfc = details.get("nfc")

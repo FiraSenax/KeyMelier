@@ -8,7 +8,7 @@ kept.
 import logging
 from datetime import datetime, timezone
 
-from keymelier_core.cards import CardError, map_card_error
+from keymelier_core.cards import CardError, applet_session, map_card_error
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ def _session(conn):
                 return Version(1, 0, 6)
 
     try:
-        session = _Session(conn)
+        session = applet_session(conn, _Session)
     except CardError:
         raise
     except Exception as e:

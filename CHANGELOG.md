@@ -2,10 +2,20 @@
 
 ## Unreleased
 
-## 1.8.9 — 2026-11-15
+## 1.8.9 — 2026-12-06
 
-RC3 preparation; operation-scoped management unlocks. Management-scope hardware
-acceptance remains required before stable.
+RC4 adds PQC function tests and preview smart card support to the 1.8.9
+management fixes. Hardware acceptance remains in progress before stable.
+
+- Choose a signature algorithm in the FIDO2 function test, including ML-DSA-44, -65 and -87 on supported keys. Separate touch prompts guide registration and sign-in. The test checks the selected algorithm, relying party, credential, user presence, required verification and signature. The default for existing callers remains ES256. Packaged startup tests verify all three ML-DSA parameter sets using ephemeral software keys and check rejection of a changed message.
+- Resolve the preview firmware version on each PIV, OATH and OpenPGP connection. Recognize six ML-DSA and ML-KEM PIV slot types and export their existing certificates. The desktop app retains its existing key-generation algorithms. The preview issuer trust chain remains unverified.
+- On macOS, if the OTP status read gets an Input Monitoring permission error, try the USB smart card reader with a matching serial and enabled OTP application. Writes and their occupancy checks keep their existing keyboard interface. Secure Input guidance is preserved.
+- Preserve retryable errors when a busy reader cannot yet be matched to the selected key. This lets the UI retry applet discovery while another operation finishes.
+- Create text exports with owner-only permissions on POSIX. Overwriting a public file preserves its mode. Private exports retain their owner-only mode.
+- Renew the signed advisories after reviewing MDS 304 and vendor publications. Refresh the QR decoder, its verified source, build and quality tools. Refresh installed libraries from the reviewed Linux package inventories to keep Expat and OpenSSL aligned with their source archives.
+- Isolate automated review tests from repository permissions. Maintainers can retain an individual signed RC in draft for package acceptance before publication.
+
+Earlier 1.8.9 candidates included the following changes.
 
 - Read an explicitly empty passkey store without unnecessary RP enumeration. This avoids a missing-counter error on older FEITIAN preview authenticators while retaining authentication and normal enumeration for nonempty or unconfirmed stores.
 - Report an incomplete "Read key" operation when supported passkey management is locked, instead of announcing success without reading it. Preserve known history and other successful read results; keys without passkey management remain supported.

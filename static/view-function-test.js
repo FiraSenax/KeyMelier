@@ -1,64 +1,115 @@
 'use strict';
 
-// Classic-script view module; loaded before app.js, invoked after app initialization.
-// ── Function test ───────────────────────────────────────────────────────────
+// Keep the selection and the active request tied to one device connection.
+const functionTests = new Map();
+const ftSteps = { register: 'ft.step.register', sign_in: 'ft.step.signIn', signature: 'ft.step.signature' };
 
-let ftRun = null;
-let ftState = null;       // { needsPin, running, touch, result }
+function ftCheck(ok, name, mark = ok ? '✓' : '✕') {
+  return uiElement('div', {class: `att-check ${ok ? 'pass' : 'fail'}`},
+    uiElement('span', {class: 'att-check-icon'}, mark), uiElement('div', {class: 'att-check-name'}, name));
+}
 
 function renderFunctionTest() {
-  const el = $('ft-card');
-  const token = currentToken();
-  if (!el || !token || token.offline) { if (el) el.innerHTML = ''; el?.classList.add('hidden'); return; }
-  el.classList.remove('hidden');
-  const st = ftState || {};
-  const r = st.result;
-  let body = '';
-  if (st.running) {
-    body = `<div class="uv-wait"><span class="uv-icon">${icon('key', 26)}</span>
-      <span>${escHtml(t(st.needsPin ? 'ft.touchUv' : 'ft.touch'))}</span></div>`;
-  } else if (r) {
-    const names = { register: 'ft.step.register', sign_in: 'ft.step.signIn', signature: 'ft.step.signature' };
-    body = `<div class="att-summary ${r.ok ? 'pass' : 'fail'}">${escHtml(r.ok ? t('ft.ok', { s: r.seconds }) : (r.error ? errorMessage({ data: r, message: r.error }) : t('ft.failed')))}</div>
-      <div class="att-checks">${(r.steps || []).map(s => `<div class="att-check ${s.ok ? 'pass' : 'fail'}">
-        <span class="att-check-icon">${s.ok ? '✓' : '✕'}</span><div><div class="att-check-name">${escHtml(t(names[s.step] || s.step))}</div></div></div>`).join('')}
-        ${r.ok ? `<div class="att-check pass"><span class="att-check-icon">${r.user_verified ? '✓' : '○'}</span><div><div class="att-check-name">${escHtml(t(r.user_verified ? 'ft.uv' : 'ft.noUv'))}</div></div></div>` : ''}
-      </div>`;
+  const card = $('ft-card');
+  const state = functionTests.get(selectedId);
+  if (!card) return;
+  card.replaceChildren();
+  card.classList.toggle('hidden', !state || !tokens.has(selectedId));
+  if (!state || !tokens.has(selectedId)) return;
+  card.append(uiElement('h2', {}, t('ft.title')), uiElement('p', {class: 'card-text'}, t('ft.text')));
+  if (state.running) {
+    card.append(uiElement('div', {class: 'uv-wait', role: 'status'},
+      uiElement('span', {class: 'uv-icon'}, iconNode('key', 26)),
+      uiElement('span', {}, coseName(state.algorithm), ' · ', t(ftSteps[state.step]), ' · ', t('ft.touch'))));
+    return;
   }
-  el.innerHTML = `<h2>${escHtml(t('ft.title'))}</h2>
-    <p class="card-text">${escHtml(t('ft.text'))}</p>
-    ${body}
-    ${st.running ? '' : `<form class="ft-form" autocomplete="off">
-      ${st.needsPin ? `<label class="field"><span>${escHtml(t('pin.form.current'))}</span>
-        <input type="password" class="ft-pin" autocomplete="off" spellcheck="false"></label>` : ''}
-      <div class="form-actions att-actions"><button type="submit" class="btn btn-secondary">${escHtml(t(r ? 'ft.again' : 'ft.start'))}</button></div>
-    </form>`}`;
+  const result = state.result;
+  if (result) {
+    const message = result.ok ? t('ft.ok', {s: result.seconds})
+      : result.error ? errorMessage({data: result, message: result.error}) : t('ft.failed');
+    const checks = uiElement('div', {class: 'att-checks'},
+      (result.steps || []).map(item => ftCheck(item.ok, t(ftSteps[item.step]))));
+    if (result.ok) checks.append(ftCheck(true, t(result.user_verified ? 'ft.uv' : 'ft.noUv'), result.user_verified ? '✓' : '○'));
+    card.append(uiElement('div', {class: `att-summary ${result.ok ? 'pass' : 'fail'}`, role: 'status'},
+      coseName(result.algorithm), ' · ', message), checks);
+  }
+  if (state.loading) {
+    card.append(uiElement('p', {role: 'status'}, t('mg.loading')));
+    return;
+  }
+  if (state.infoError) {
+    const retry = uiElement('button', {type: 'button', class: 'btn btn-secondary'}, t('pin.retry'));
+    retry.addEventListener('click', () => {
+      const token = tokens.get(selectedId);
+      if (token && state === functionTests.get(token.id)) loadFunctionTest(token);
+    });
+    card.append(uiElement('p', {role: 'status'}, errorMessage(state.infoError) || t('ft.unavailable')), retry);
+    return;
+  }
+  if (!state.algorithms.length) {
+    card.append(uiElement('p', {}, t('ft.unavailable')));
+    return;
+  }
+
+  const form = uiElement('form', {class: 'ft-form', autocomplete: 'off'});
+  if (state.algorithms.length > 1) {
+    const field = selectFieldNode('ft-algorithm', t('ft.algorithm'),
+      state.algorithms.map(alg => [alg, coseName(alg), alg === state.algorithm]));
+    field.addEventListener('change', event => { state.algorithm = Number(event.target.value); });
+    form.append(field);
+  } else {
+    form.append(uiElement('p', {}, t('ft.algorithm'), ' · ', coseName(state.algorithm)));
+  }
+  if (state.needsPin) form.append(fieldNode('ft-pin', t('pin.form.current')));
+  form.append(uiElement('div', {class: 'form-actions att-actions'},
+    uiElement('button', {type: 'submit', class: 'btn btn-secondary'}, t(result ? 'ft.again' : 'ft.start'))));
+  card.append(form);
 }
 
 async function loadFunctionTest(token) {
-  ftRun = null;
-  ftState = { needsPin: false };
+  const previous = functionTests.get(token.id);
+  if (previous?.running) { renderFunctionTest(); return; }
+  const state = {loading: true, algorithms: [], needsPin: false,
+    algorithm: previous?.algorithm ?? -7};
+  functionTests.set(token.id, state);
   renderFunctionTest();
   try {
-    const info = await call('function_test_info', { token_id: token.id });
-    if (selectedId === token.id) { ftState = { ...ftState, needsPin: !!info.needs_pin }; renderFunctionTest(); }
-  } catch { /* busy during attestation – button still works */ }
+    const info = await call('function_test_info', {token_id: token.id});
+    state.algorithms = info.algorithms ?? [-7];
+    state.needsPin = !!info.needs_pin;
+    if (!state.algorithms.includes(state.algorithm)) state.algorithm = state.algorithms[0];
+  } catch (e) {
+    state.infoError = e || new Error(t('ft.unavailable'));
+    state.waiting = e?.data?.code === 'busy'; // Refresh after an attestation releases the device.
+  }
+  state.loading = false;
+  if (functionTests.get(token.id) === state && selectedId === token.id) renderFunctionTest();
+}
+
+function functionTestTouch({id, step}) {
+  const state = functionTests.get(id);
+  if (!state?.running || !Object.hasOwn(ftSteps, step) || state.step === step) return;
+  state.step = step;
+  if (selectedId === id) renderFunctionTest();
 }
 
 async function runFunctionTest(pin) {
-  const token = tokens.get(selectedId);
-  if (!token || ftState?.running) return;
+  const id = selectedId;
+  const state = functionTests.get(id);
+  if (!tokens.has(id) || !state || state.loading || state.running || state.infoError || !state.algorithms.includes(state.algorithm)) return;
   clearSecretInputs($('ft-card'));
-  const run = ftRun = {};
-  ftState = { ...ftState, running: true, result: null };
+  state.running = true;
+  state.step = 'register';
+  state.result = null;
+  const algorithm = state.algorithm;
   renderFunctionTest();
   try {
-    const result = await call('function_test', { token_id: token.id, pin: pin || null });
-    if (ftRun !== run || selectedId !== token.id) return;
-    ftState = { ...ftState, running: false, result, needsPin: ftState.needsPin || result.code === 'pin_required' };
+    const result = await call('function_test', {token_id: id, pin: pin || null, algorithm});
+    state.result = {algorithm, ...result};
+    if (result.code === 'pin_required') state.needsPin = true;
   } catch (e) {
-    if (ftRun !== run || selectedId !== token.id) return;
-    ftState = { ...ftState, running: false, result: { ok: false, error: e.message, code: e.data?.code, steps: [] } };
+    state.result = {ok: false, algorithm, error: e.message, code: e.data?.code, steps: []};
   }
-  if (selectedId === token.id) renderFunctionTest();
+  state.running = false;
+  if (functionTests.get(id) === state && selectedId === id) renderFunctionTest();
 }

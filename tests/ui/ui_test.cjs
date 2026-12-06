@@ -491,6 +491,71 @@ async function main() {
     assert(await js('!!document.querySelector("#ft-card .ft-pin")'), 'PIN input visible before the test');
     await js('window.pywebview.api.call = window.__savedCall');
   });
+  await test('function test keeps the form closed until a busy device reports its algorithms', async () => {
+    assert(await js(`(async () => {
+      const api = window.pywebview.api;
+      const original = api.call;
+      let attempts = 0, tests = 0;
+      const token = tokens.get('demo-yk5');
+      selectToken(token.id);
+      try {
+        api.call = (method, args) => {
+          if (method === 'function_test') { tests++; return Promise.resolve({ok:false}); }
+          if (method !== 'function_test_info') return original(method, args);
+          return Promise.resolve(++attempts === 1
+            ? {ok:false, error:'Busy', code:'busy'}
+            : {ok:true, data:{algorithms:[-7,-48], needs_pin:true}});
+        };
+        await loadFunctionTest(token);
+        const card = $('ft-card');
+        const blocked = !card.querySelector('form') && !card.textContent.includes('ES256')
+          && functionTests.get(token.id).waiting && card.textContent.includes(t('pin.retry'));
+        await runFunctionTest();
+        card.querySelector('button').click();
+        await new Promise(r => setTimeout(r,0));
+        return blocked && !tests && attempts === 2 && !!card.querySelector('.ft-pin')
+          && card.querySelector('select').textContent.includes('ML-DSA-44');
+      } finally { api.call = original; }
+    })()`), 'busy indication followed by an explicit capability retry without starting a test');
+  });
+  await test('function test sends the selected PQ algorithm and binds progress and results to the device', async () => {
+    assert(await js(`(async () => {
+      const api = window.pywebview.api;
+      const original = api.call;
+      let resolveTest;
+      const requests = [];
+      api.call = (method, args) => {
+        if (method === 'function_test_info') return Promise.resolve({ok:true, data:{algorithms:[-7,-48,-49,-50]}});
+        if (method === 'function_test') { requests.push(args); return new Promise(r => resolveTest = r); }
+        return original(method,args);
+      };
+      try {
+        const token = tokens.get('demo-yk5');
+        selectToken(token.id);
+        await loadFunctionTest(token);
+        const card = $('ft-card');
+        const select = card.querySelector('select');
+        if (select.value !== '-7' || select.options[3].textContent !== 'ML-DSA-87') return false;
+        select.value = '-49';
+        select.dispatchEvent(new Event('change', {bubbles:true}));
+        card.querySelector('form').requestSubmit();
+        await loadFunctionTest(token);
+        await runFunctionTest();
+        EVENT_HANDLERS.test_touch({id:token.id, step:'sign_in'});
+        const progress = card.textContent;
+        selectToken('demo-t2');
+        await loadFunctionTest(tokens.get('demo-t2'));
+        resolveTest({ok:true,data:{ok:true,algorithm:-49,seconds:1,steps:[]}});
+        await new Promise(r => setTimeout(r,0));
+        return requests.length === 1 && requests[0].algorithm === -49 && requests[0].token_id === token.id
+          && progress.includes('ML-DSA-65') && progress.includes(t('ft.step.signIn'))
+          && !card.querySelector('.att-summary') && functionTests.get(token.id).result.ok;
+      } finally {
+        api.call = original;
+        selectToken('demo-yk5');
+      }
+    })()`), 'explicit selection, one request, correct sign-in step and isolated result');
+  });
   await test('fingerprint key: the dialog waits for the finger first; PIN instead and Escape stop the wait; no automatic retry; blocked falls back to the PIN', async () => {
     // demo-t2 plays a key with an enrolled fingerprint; the test answers for its sensor
     await js(`(() => {

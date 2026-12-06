@@ -27,7 +27,7 @@ And it manages everything on the key: PIN, passkeys, fingerprints and key settin
 ## Features
 
 - **Inspect:** model and vendor (via FIDO Alliance MDS3, with the vendor's official icon), firmware, AAGUID, capabilities, FIDO versions; for YubiKeys also serial number, real firmware and form factor (via Yubico's yubikit). The overview and technical details let you copy the AAGUID directly, without unlocking the key. It identifies the authenticator model; disconnected keys show their saved value.
-- **Quantum safety:** shows which signature algorithms a key offers and detects ML-DSA (RFC 9964) automatically once keys support it; explains where classical cryptography is a real risk (encryption) and where not yet (logins)
+- **Quantum safety** shows the FIDO2 algorithms reported by the key. Select ML-DSA-44, -65 or -87 in the function test to check a signature locally. The PIV view identifies ML-DSA and ML-KEM keys and exports their certificates. [Hardware test results](HARDWARE_TESTS.md#yubikey-pqc-beta-over-usb-on-macos-2026-12-06)
 - **Security check:** per-key checklist with direct links to fix issues (PIN, vulnerabilities, authenticity, fingerprints, backups)
 - **Security:** attestation evidence (verified / unverified / failed), certification status, known vulnerabilities from a curated advisory database
 - **PIN:** status and remaining attempts, set or change the PIN (incl. keys that require a first PIN change, e.g. pre-registered YubiKey as a Service keys)

@@ -149,10 +149,10 @@ class Api:
             return None
         path = Path(chosen[0] if isinstance(chosen, (list, tuple)) else chosen)
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(path, flags, 0o600 if private else 0o644)
-        if private and hasattr(os, "fchmod"):
-            os.fchmod(fd, 0o600)  # an existing file keeps its mode otherwise
+        fd = os.open(path, flags, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
+            if private and hasattr(os, "fchmod"):
+                os.fchmod(f.fileno(), 0o600)  # tighten an existing private export
             f.write(text)
         return str(path)
 

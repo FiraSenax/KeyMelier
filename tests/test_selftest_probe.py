@@ -6,6 +6,17 @@ from keymelier_core.selftest import _check_replacements
 
 
 class SelfTestProbeTests(unittest.TestCase):
+    def test_mldsa_verifier_in_the_packaged_probe(self):
+        from fido2.cose import CoseKey
+        from keymelier_core.selftest import _check_mldsa
+
+        for alg in (-48, -49, -50):
+            self.assertTrue(_check_mldsa(alg))
+            with patch.object(CoseKey.for_alg(alg), 'verify', return_value=None):
+                self.assertFalse(_check_mldsa(alg))
+        with patch.object(CoseKey, 'supported_algorithms', return_value=[-7]):
+            self.assertFalse(_check_mldsa(-48))
+
     def test_malformed_probe_is_a_failed_check_without_aborting_report(self):
         for raw in ('{', 'null', '[]', '"private-fixture"', '{"qt":123}', '{"unknown":"value"}'):
             results = []

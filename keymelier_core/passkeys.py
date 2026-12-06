@@ -64,11 +64,14 @@ def list_passkeys(token_id: str, ctap2) -> dict:
         for c in auth.call(token_id, lambda: cm.enumerate_creds(rp_hash)):
             user = dict(c.get(CM.RESULT.USER) or {})
             cred_id = dict(c.get(CM.RESULT.CREDENTIAL_ID) or {})
+            public_key = c.get(CM.RESULT.PUBLIC_KEY)
+            algorithm = public_key.get(3) if isinstance(public_key, dict) else None
             creds.append({
                 "credential_id": _b64(cred_id.get("id", b"")),
                 "user_id": _b64(user.get("id", b"")),
                 "user_name": user.get("name") or "",
                 "display_name": user.get("displayName") or "",
+                "algorithm": algorithm if type(algorithm) is int else None,
                 "cred_protect": c.get(CM.RESULT.CRED_PROTECT),
                 "large_blob": CM.RESULT.LARGE_BLOB_KEY in c,
             })

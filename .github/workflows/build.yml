@@ -124,6 +124,8 @@ jobs:
         id: chrome
         with:
           chrome-version: stable
+      - name: Check browser startup handling
+        run: node --test tests/ui/cdp_startup.test.cjs
       - name: UI tests
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
@@ -420,6 +422,11 @@ jobs:
           # Expose ordinary HTTPS source URLs instead of APT's mirror+file URIs.
           sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update
+          # Refresh only installed libraries from the last audited Linux
+          # bundles. Older runner images can outlive their exact source version.
+          # The actual collected libraries still need matching source evidence.
+          mapfile -t runtime_libraries < packaging/ubuntu-runtime-libraries.txt
+          sudo apt-get install -y --only-upgrade --no-install-recommends -- "${runtime_libraries[@]}"
           sudo apt-get install -y --no-install-recommends \
             python3-venv python3-dev libpcsclite-dev swig squashfs-tools liblzma5 \
             libpcre2-8-0 libpcre2-16-0 libpcre2-32-0 \
@@ -644,10 +651,15 @@ jobs:
       - name: Verify the checked files and publish a prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+          RC_DRAFT_TAG: ${{ vars.RC_DRAFT_TAG }}
         working-directory: rc-release
         run: |
           test "$(cat artifacts/SOURCE_COMMIT.txt)" = "$GITHUB_SHA"
           (cd artifacts && sha256sum --check SHA256SUMS.txt)
           python3 -c 'from pathlib import Path; p=Path("release-notes.md"); p.write_text("Release candidate for testing. Enable Settings → Updates → Include release candidates to receive future RCs.\n\n" + p.read_text())'
           gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --draft --prerelease --latest=false --title "KeyMelier $GITHUB_REF_NAME" --notes-file release-notes.md
-          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
+          if [ "${RC_DRAFT_TAG:-}" = "$GITHUB_REF_NAME" ]; then
+            echo "Signed candidate retained as a draft for package acceptance." >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
+          fi

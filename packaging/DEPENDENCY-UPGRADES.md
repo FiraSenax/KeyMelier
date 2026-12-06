@@ -181,3 +181,32 @@ Local validation includes Python 3.14.10 tests, the controlled QR decoder build,
 strict SBOM validation and the source/license/export checks. Platform packaging,
 Linux compatibility and signed release evidence must be checked for the final
 commit; local tests do not constitute hardware approval.
+
+## 1.8.9 RC4 dependency review (2026-12-06)
+
+PR #72 updates zxing-cpp to 3.2.0.post1, CMake to 4.4.5, Ruff to 0.17.6
+and uv to 0.13.10. We downloaded both source archives for each upgrade
+from the old and new lock URLs and verified all eight sizes and SHA-256
+digests. Each pair has identical license metadata and identical files
+matching license, copying, notice, authors or copyright by name.
+The exact reviewed versions, source inputs and hash-pinned requirements
+are updated together. The hashes are recorded in python-sources.json.
+
+The zxing-cpp source now requires Python 3.10+, CMake 3.21+ and
+scikit-build-core 1.0+. KeyMelier supports Python 3.11+ and already
+pins scikit-build-core 1.1.2. The checked source build retains its
+nanobind 3.1.0 input. Validate the rebuilt wheel, packaged QR decoding
+and distribution evidence on each release platform.
+
+PR #70 advances the pinned dependency-review action to 5.0.1 and OSV
+scanner action to 2.7.1. Their workflow inputs and permissions stay the same.
+
+Both Linux runners retained an older libexpat1 and libssl3t64 after their
+matching sources left the current Ubuntu index. The Ubuntu build now refreshes
+installed packages from `packaging/ubuntu-runtime-libraries.txt` following
+the index refresh. This sorted list is the union of the Debian binary package
+names (without architecture suffix) from the two RC3 Linux CycloneDX SBOMs,
+verified against the signed checksums. APT uses `--only-upgrade` for this list.
+Build prerequisites keep their existing installation step. Refresh the list
+from reviewed SBOMs when the bundled libraries change. The actual discovered
+packages still determine the required sources, hashes and license evidence.

@@ -108,6 +108,29 @@ def _check_replacements(check):
         check("replacement: qt", changed_qt)
 
 
+def _check_mldsa(algorithm: int) -> bool:
+    """Exercise the packaged COSE verifier using a fresh key held in memory."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+    from fido2.cose import CoseKey
+
+    kinds = {-48: mldsa.MLDSA44PrivateKey, -49: mldsa.MLDSA65PrivateKey,
+             -50: mldsa.MLDSA87PrivateKey}
+    if algorithm not in CoseKey.supported_algorithms():
+        return False
+    key = kinds[algorithm].generate()
+    encoded = CoseKey.for_alg(algorithm).from_cryptography_key(key.public_key())
+    public = CoseKey.parse(dict(encoded))
+    message = b"KeyMelier packaged signature test"
+    signature = key.sign(message)
+    public.verify(message, signature)
+    try:
+        public.verify(message + b"!", signature)
+    except InvalidSignature:
+        return True
+    return False
+
+
 def backend_checks(root: Path, data_dir: Path, static_dir: Path, advisories) -> list[dict]:
     out = []
 
@@ -173,6 +196,8 @@ def backend_checks(root: Path, data_dir: Path, static_dir: Path, advisories) -> 
         return True
 
     check("runtime: fido2 (CTAP/HID)", fido)
+    for algorithm, name in ((-48, "ML-DSA-44"), (-49, "ML-DSA-65"), (-50, "ML-DSA-87")):
+        check(f"runtime: {name} COSE signature verification", lambda a=algorithm: _check_mldsa(a))
     check("runtime: local PNG/JPEG QR import", qr_import)
     if os.environ.get("SMOKE_REQUIRE_MSIX") == "1":
         from keymelier_core import app_update, distribution, storage

@@ -13,13 +13,19 @@ Management key handling, in this order:
 import logging
 from datetime import datetime, timedelta, timezone
 
-from keymelier_core.cards import CardError, map_card_error
+from keymelier_core.cards import CardError, applet_session, map_card_error
 
 logger = logging.getLogger(__name__)
 
 # Slots shown by default; retired slots only when they hold something
 MAIN_SLOTS = ("9a", "9c", "9d", "9e")
 KEY_TYPES = ("ECCP256", "ECCP384", "RSA2048", "RSA3072", "RSA4096", "ED25519")
+# Algorithm identifiers from Yubico's yubikit 1.0.0b0. The pinned SDK can
+# read the metadata and certificates, but its KEY_TYPE predates these values.
+PQC_SLOT_TYPES = {
+    0xE2: "ML-DSA-44", 0xE3: "ML-DSA-65", 0xE4: "ML-DSA-87",
+    0xE5: "ML-KEM-512", 0xE6: "ML-KEM-768", 0xE7: "ML-KEM-1024",
+}
 MIN_PIN = 6
 MAX_PIN = 8
 
@@ -27,7 +33,7 @@ MAX_PIN = 8
 def _session(conn):
     from yubikit.piv import PivSession
     try:
-        return PivSession(conn)
+        return applet_session(conn, PivSession)
     except Exception as e:
         raise map_card_error(e) from None
 
@@ -67,19 +73,31 @@ def _pin_error(e, which="pin"):
     return map_card_error(e)
 
 
-def _cert_info(cert) -> dict:
-    from cryptography.hazmat.primitives import hashes
+def _certificate_algorithm(cert) -> str:
     from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
+    # cryptography can read the certificate's SubjectPublicKeyInfo OID for
+    # ML-KEM-512 even though it has no public key class for that parameter set.
+    oid = cert.public_key_algorithm_oid.dotted_string
+    pqc = {
+        "2.16.840.1.101.3.4.3.17": "ML-DSA-44", "2.16.840.1.101.3.4.3.18": "ML-DSA-65",
+        "2.16.840.1.101.3.4.3.19": "ML-DSA-87", "2.16.840.1.101.3.4.4.1": "ML-KEM-512",
+        "2.16.840.1.101.3.4.4.2": "ML-KEM-768", "2.16.840.1.101.3.4.4.3": "ML-KEM-1024",
+    }
+    if oid in pqc:
+        return pqc[oid]
     key = cert.public_key()
     if isinstance(key, rsa.RSAPublicKey):
-        algo = f"RSA {key.key_size}"
-    elif isinstance(key, ec.EllipticCurvePublicKey):
-        algo = {"secp256r1": "ECC P-256", "secp384r1": "ECC P-384"}.get(key.curve.name, key.curve.name)
-    elif isinstance(key, ed25519.Ed25519PublicKey):
-        algo = "Ed25519"
-    else:
-        algo = type(key).__name__
+        return f"RSA {key.key_size}"
+    if isinstance(key, ec.EllipticCurvePublicKey):
+        return {"secp256r1": "ECC P-256", "secp384r1": "ECC P-384"}.get(key.curve.name, key.curve.name)
+    if isinstance(key, ed25519.Ed25519PublicKey):
+        return "Ed25519"
+    return type(key).__name__
+
+
+def _cert_info(cert) -> dict:
+    from cryptography.hazmat.primitives import hashes
     now = datetime.now(timezone.utc)
     not_after = cert.not_valid_after_utc
     return {
@@ -90,14 +108,47 @@ def _cert_info(cert) -> dict:
         "not_after": not_after.isoformat(),
         "expired": not_after < now,
         "expires_soon": now <= not_after < now + timedelta(days=30),
-        "algorithm": algo,
+        "algorithm": _certificate_algorithm(cert),
         "sha256": cert.fingerprint(hashes.SHA256()).hex().upper(),
     }
 
 
+def _slot_key_info(session, slot) -> dict | None:
+    from yubikit import piv
+    from yubikit.core import Tlv
+    from yubikit.core.smartcard import ApduError, SW
+
+    try:
+        metadata = session.get_slot_metadata(slot)
+    except ApduError as error:
+        if error.sw == SW.REFERENCE_DATA_NOT_FOUND:
+            return None
+        raise
+    except ValueError:
+        if session.version < (6, 0, 0):
+            raise
+        # SDK 5.x rejects PQC at KEY_TYPE conversion. Re-read only that
+        # slot. An unexpected reply must never make the slot appear empty.
+        data = Tlv.parse_dict(session.protocol.send_apdu(0, piv.INS_GET_METADATA, 0, slot))
+        algorithm, = data[piv.TAG_METADATA_ALGO]
+        origin, = data[piv.TAG_METADATA_ORIGIN]
+        pin, touch = data[piv.TAG_METADATA_POLICY]
+        if (algorithm not in PQC_SLOT_TYPES or origin not in (piv.ORIGIN_GENERATED, piv.ORIGIN_IMPORTED)
+                or not data[piv.TAG_METADATA_PUBLIC_KEY]):
+            raise
+        key_type = PQC_SLOT_TYPES[algorithm]
+        generated = origin == piv.ORIGIN_GENERATED
+    else:
+        key_type = metadata.key_type.name
+        generated = metadata.generated
+        pin, touch = metadata.pin_policy, metadata.touch_policy
+    return {"type": key_type, "generated": generated,
+            "pin_policy": piv.PIN_POLICY(pin).name.lower(), "touch_policy": piv.TOUCH_POLICY(touch).name.lower()}
+
+
 def info(conn) -> dict:
     from yubikit.core.smartcard import ApduError, SW
-    from yubikit.piv import PIN_POLICY, SLOT, TOUCH_POLICY
+    from yubikit.piv import SLOT, TOUCH_POLICY
     from ykman.piv import get_pivman_data
 
     session = _session(conn)
@@ -135,17 +186,7 @@ def info(conn) -> dict:
                 # shown – one odd object must not hide the whole PIV page.
                 entry["cert"] = {"unreadable": True}
             if metadata:
-                try:
-                    sm = session.get_slot_metadata(slot)
-                    entry["key"] = {
-                        "type": sm.key_type.name,
-                        "generated": sm.generated,
-                        "pin_policy": PIN_POLICY(sm.pin_policy).name.lower(),
-                        "touch_policy": TOUCH_POLICY(sm.touch_policy).name.lower(),
-                    }
-                except ApduError as e:
-                    if e.sw != SW.REFERENCE_DATA_NOT_FOUND:
-                        raise
+                entry["key"] = _slot_key_info(session, slot)
             if name in MAIN_SLOTS or entry["cert"] or entry["key"]:
                 slots.append(entry)
     except CardError:

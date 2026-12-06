@@ -757,25 +757,28 @@ function showSettingsView() {
 
 // COSE algorithm IDs (IANA); ML-DSA per RFC 9964
 const COSE_ALGS = { '-7': 'ES256', '-8': 'EdDSA', '-19': 'Ed25519', '-35': 'ES384', '-36': 'ES512', '-257': 'RS256',
-  '-47': 'ES256K', '-48': 'ML-DSA-44', '-49': 'ML-DSA-65', '-50': 'ML-DSA-87' };
+  '-37': 'PS256', '-47': 'ES256K', '-48': 'ML-DSA-44', '-49': 'ML-DSA-65', '-50': 'ML-DSA-87' };
 const PQ_ALGS = new Set([-48, -49, -50]);
+
+function coseName(algorithm) {
+  return COSE_ALGS[algorithm] || `COSE ${algorithm}`;
+}
 
 function renderQuantum(token) {
   const el = $('pq-card');
   if (!el) return;
   const algs = token.algorithms || [];
   const pq = algs.filter(a => PQ_ALGS.has(a));
-  const names = algs.map(a => COSE_ALGS[a] || `COSE ${a}`).join(', ') || '—';
+  const names = algs.map(coseName).join(', ') || t('unknown');
   const card = cardApps.get(token.id) || {};
   const encApps = ['openpgp', 'piv'].filter(a => card[a]).map(a => t(`hist.contents.${a}`));
   el.innerHTML = `<h2>${escHtml(t('pq.title'))}</h2>
     <div class="att-summary ${pq.length ? 'pass' : 'partial'}">${escHtml(pq.length
-      ? t('pq.fido.yes', { algs: pq.map(a => COSE_ALGS[a]).join(', ') })
-      : t('pq.fido.no'))}</div>
+      ? t('pq.fido.yes', { algs: pq.map(coseName).join(', ') })
+      : t(algs.length ? 'pq.fido.no' : 'pq.unknown'))}</div>
     <dl class="kv">${buildKv([[t('pq.algorithms'), names]])}</dl>
-    <p class="card-text">${escHtml(t(pq.length ? 'pq.fido.yesText' : 'pq.fido.noText'))}</p>
-    ${encApps.length ? `<p class="card-text"><strong>${escHtml(encApps.join(', '))}:</strong> ${escHtml(t('pq.enc'))}</p>` : ''}
-    <p class="field-hint">${escHtml(t('pq.watch'))}</p>`;
+    <p class="card-text">${escHtml(t('pq.fido.text'))}</p>
+    ${encApps.length ? `<p class="card-text">${escHtml(t('pq.enc', { apps: encApps.join(', ') }))}</p>` : ''}`;
 }
 
 function renderSecurity(token) {
@@ -934,8 +937,6 @@ function selectToken(id) {
   selectedHist = null;
   histDetail = null;
   histConfirmForget = false;
-  ftState = null;
-  ftRun = null;
   pinState = null;
   pkState = null;
   fpState = null;
@@ -1384,6 +1385,7 @@ function onTokenConnected(token) {
 }
 
 function onTokenDisconnected(data) {
+  functionTests.delete(data.id);
   unlockedUntil.delete(data.id);
   unlockedScopes.delete(data.id);
   if (quickUnlock?.id === data.id) { clearSecretInputs($('quick-unlock')); quickUnlock = null; renderQuickUnlock(); }
@@ -1411,6 +1413,7 @@ function onTokenUpdated(token) {
   render();
   // The attestation test released the key: load what was waiting for it
   if (token.id === selectedId && prev && !prev.attestation && token.attestation) {
+    if (activeTab === 'security' && functionTests.get(token.id)?.waiting) loadFunctionTest(token);
     if (activeTab === 'pin' && pinWaiting) loadPinStatus(token);
     if (activeTab === 'passkeys' && pkState?.busy) loadPasskeys(token);
     if (activeTab === 'fingerprints' && fpState?.busy) loadFingerprints(token);
@@ -1444,6 +1447,7 @@ const EVENT_HANDLERS = {
   token_connected: p => onTokenConnected(p),
   token_disconnected: p => onTokenDisconnected(p),
   token_updated: p => onTokenUpdated(p),
+  test_touch: p => functionTestTouch(p),
   enroll_progress: p => onEnrollProgress(p),
   enroll_done: p => onEnrollDone(p),
   reset_progress: p => onResetProgress(p),

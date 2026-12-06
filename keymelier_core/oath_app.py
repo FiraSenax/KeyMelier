@@ -8,7 +8,7 @@ import logging
 import threading
 import time
 
-from keymelier_core.cards import CardError, map_card_error
+from keymelier_core.cards import CardError, applet_session, map_card_error
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ def purge_expired():
 def _session(conn, need_unlock=True):
     from yubikit.oath import OathSession
     try:
-        session = OathSession(conn)
+        session = applet_session(conn, OathSession)
     except Exception as e:
         raise map_card_error(e) from None
     if need_unlock and session.locked:
