@@ -180,7 +180,8 @@ def validate_commands(staged, inspector):
 
 def inspect_diagnostics(pattern, inspector):
     """Inspect the attachments while the producing step's values are still available."""
-    root = Path.cwd()
+    # Windows runner temp directories can use an 8.3 alias for the workspace.
+    root = Path.cwd().resolve(strict=True)
     target = root / pattern
     if not target.is_relative_to(root) or target.parent.resolve() != target.parent:
         raise Blocked
