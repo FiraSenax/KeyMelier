@@ -17,6 +17,8 @@ acceptance of the candidate is tracked in HARDWARE_TESTS.md.
 - Bound repeated busy responses during background FIDO discovery, including
   the initial device information request. Continue polling other keys and
   try the busy device again later. Explicit operations keep their behavior.
+- Update Linux AppImages to Qt 6.12.1 with the Qt Network security fix for
+  CVE-2026-116337 and the separately packaged WebEngine 6.140.0.
 - Check build output and diagnostic attachments before sharing them in CI.
   Withhold output from protected signing steps.
 
