@@ -8,6 +8,10 @@ permissions:
 jobs:
   upgrade:
     if: github.repository == 'FiraSenax/KeyMelier'
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [upgrade, recovery]
     runs-on: windows-2022
     timeout-minutes: 12
     defaults:
@@ -32,10 +36,11 @@ jobs:
           name: KeyMelier-Windows
           path: candidate
       - name: Download the public stable installer
+        if: matrix.scenario == 'upgrade'
         run: |
           $name = 'KeyMelier-Windows-Setup.exe'
           New-Item -Type Directory stable
           Invoke-WebRequest "https://github.com/FiraSenax/KeyMelier/releases/download/v1.8.8/$name" -OutFile "stable/$name"
-      - name: Install 1.8.8, upgrade in place and restart
+      - name: Run the installed test case
         shell: python -I -S tools/build_output_guard.py powershell {0}
-        run: .\tests\installed\upgrade.ps1
+        run: .\tests\installed\upgrade.ps1 ${{ matrix.scenario }}
