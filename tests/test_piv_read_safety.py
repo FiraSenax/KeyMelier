@@ -83,6 +83,58 @@ class PivReadSafetyTests(unittest.TestCase):
             self.assertEqual(stable.configured, (5, 2, 7))
             mgmt.assert_called_once_with((0, 0, 1))
 
+    def test_piv_reports_and_exports_pqc_certificates_in_their_slots(self):
+        from datetime import datetime, timedelta, timezone
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa, mlkem
+        from cryptography.hazmat.primitives.serialization import Encoding
+        from cryptography.x509.oid import NameOID
+
+        issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Synthetic test issuer")])
+        signer = ed25519.Ed25519PrivateKey.generate()
+        now = datetime.now(timezone.utc)
+        # Use a different issuer algorithm to test the subject public key label.
+        cases = {
+            0x9a: (mldsa.MLDSA44PrivateKey, "ML-DSA-44"),
+            0x95: (mlkem.MLKEM768PrivateKey, "ML-KEM-768"),
+        }
+        encoded = {}
+        for number, (kind, label) in cases.items():
+            subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"Synthetic {label}")])
+            cert = (x509.CertificateBuilder()
+                    .subject_name(subject)
+                    .issuer_name(issuer)
+                    .public_key(kind.generate().public_key())
+                    .serial_number(x509.random_serial_number())
+                    .not_valid_before(now - timedelta(days=1))
+                    .not_valid_after(now + timedelta(days=60))
+                    .sign(signer, None))
+            encoded[number] = cert.public_bytes(Encoding.DER)
+
+        def read(slot):
+            if int(slot) not in encoded:
+                raise ApduError(b"", SW.FILE_NOT_FOUND)
+            return x509.load_der_x509_certificate(encoded[int(slot)])
+
+        session = self.session()
+        session.version = (6, 0, 0)
+        session.get_certificate.side_effect = read
+        slots = {item["slot"]: item["cert"] for item in self.info(session)["slots"]}
+        self.assertIsNone(slots["9c"])
+        self.assertNotIn("94", slots)
+        for number, (_, label) in cases.items():
+            slot = f"{number:02x}"
+            with self.subTest(slot=slot):
+                self.assertEqual(slots[slot]["algorithm"], label)
+                expected = read(number).fingerprint(hashes.SHA256()).hex().upper()
+                self.assertEqual(slots[slot]["sha256"], expected)
+                with patch.object(piv_app, "_session", return_value=session):
+                    pem = piv_app.export_certificate(None, slot)
+                parsed = x509.load_pem_x509_certificate(pem.encode())
+                self.assertEqual(parsed.public_bytes(Encoding.DER), encoded[number])
+
     def test_pqc_key_without_certificate_is_occupied(self):
         session = self.session()
         session.version = (6, 0, 0)
