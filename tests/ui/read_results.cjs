@@ -5,7 +5,7 @@ module.exports = async function readResultChecks() {
   const q = {id:'read-second', options:{clientPin:true,credMgmt:true}};
   const original = call;
   const seen = [];
-  let bulk, probe, testCalls = 0;
+  let bulk, probe, testCalls = 0, rejectTest = false;
   const status = () => $('toast-container').lastElementChild;
   const hasText = text => status().textContent.includes(text);
   const isStopped = n => hasText(t('keys.readStopped', {n}));
@@ -26,7 +26,11 @@ module.exports = async function readResultChecks() {
     if (method === 'unlock') return {ttl:300};
     if (method === 'history_list') return {keys:[]};
     if (method === 'function_test_info') return {algorithms:[-48,-49,-50], needs_pin:true};
-    if (method === 'function_test') { testCalls++; return {ok:true, seconds:1, algorithm:args.algorithm, steps:[]}; }
+    if (method === 'function_test') {
+      testCalls++;
+      if (rejectTest) throw new Error('retry failed');
+      return {ok:true, seconds:1, algorithm:args.algorithm, steps:[]};
+    }
     return original(method,args);
   };
   try {
@@ -65,6 +69,13 @@ module.exports = async function readResultChecks() {
     search.finish({complete:true, found:[]}); // Stop wins even if the reply was already on its way.
     await Promise.all([submitted, batch]);
     check(!seen.length && isStopped(0), 'stop prevents both the supplementary read and the next key');
+
+    probe = {complete:false, found:[], counts:{error:1}};
+    bulk = {oath:2};
+    const incomplete = readKey(p);
+    await probeSubmit();
+    check(await incomplete === 'partial' && seen.join() === p.id && hasText(t('ql.got.oath', {n:2}))
+      && status().classList.contains('error'), 'failed FIDO search still reports a successful independent OATH read');
 
     probe = {complete:true, found:[]};
     for (const [data,message] of [[{failed:['reader']},t('read.reader')],[new Error('read failed'), 'read failed']]) {
@@ -114,7 +125,11 @@ module.exports = async function readResultChecks() {
     const pin = card.querySelector('.ft-pin');
     pin.value = 'demo';
     menu.focus();
-    function select(v) { menu.value = v; menu.dispatchEvent(new Event('change',{bubbles:true})); }
+    function select(v) {
+      const current = card.querySelector('select');
+      current.value = v;
+      current.dispatchEvent(new Event('change',{bubbles:true}));
+    }
     select('-49');
     check(!card.querySelector('.pass') && card.querySelector('[role=status]').textContent.includes('ML-DSA-65')
       && card.textContent.includes(t('ft.untested')) && card.querySelector('button').textContent === t('ft.start'),
@@ -122,6 +137,19 @@ module.exports = async function readResultChecks() {
     check(card.querySelector('.ft-pin') === pin && pin.value === 'demo', 'input preserved during selection');
     select('-48');
     check(card.querySelector('.pass')?.textContent.includes('ML-DSA-44') && testCalls === 1, '44 keeps its own result');
+    select('-49');
+    await runFunctionTest('synthetic');
+    check(card.querySelector('.pass')?.textContent.includes('ML-DSA-65'), '65 passed');
+    select('-48');
+    rejectTest = true;
+    await runFunctionTest('synthetic');
+    const checkFailed = () => check(!card.querySelector('.pass') &&
+      card.querySelector('.fail')?.textContent.includes('ML-DSA-44 · retry failed'), 'retry replaces previous success');
+    checkFailed();
+    await loadFunctionTest(p);
+    checkFailed();
+    select('-49');
+    check(card.querySelector('.pass')?.textContent.includes('ML-DSA-65') && testCalls === 3, 'other result survives retry and reload');
     onTokenDisconnected({id:p.id});
     check(!functionTests.has(p.id), 'test results expire on unplug');
   } finally {

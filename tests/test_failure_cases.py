@@ -119,7 +119,7 @@ class KeyRemovedWhileReadingTests(unittest.TestCase):
 
     def test_unavailable_smart_card_preserves_known_inventory(self):
         self.history.set_inventory(self.scanner.rec, "oath", [{"name": "saved"}])
-        before = self.history.list()[0]["inventory"]
+        before = self.history.get(self.history.list()[0]["key_id"])["inventory"]
         cases = (({"expected_reader": True, "code": "no_card"}, ["reader"]),
                  ({"code": "busy"}, ["reader"]), ({"code": "ambiguous_key"}, ["reader"]),
                  ({"code": "no_card"}, []), ({}, []))
@@ -134,7 +134,7 @@ class KeyRemovedWhileReadingTests(unittest.TestCase):
 
     def test_locked_oath_preserves_inventory_and_other_counts(self):
         self.history.set_inventory(self.scanner.rec, "oath", [{"name": "saved"}])
-        before = self.history.list()[0]["inventory"]
+        before = self.history.get(self.history.list()[0]["key_id"])["inventory"]
         self.svc.card_apps = lambda _: {"apps": {"oath": True, "piv": True}}
         with patch.object(self.svc, "oath", return_value={"unlocked": False}), \
                 patch.object(self.svc, "oath_unlock") as unlock, \

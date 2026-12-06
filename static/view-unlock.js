@@ -158,7 +158,7 @@ async function probeSubmit() {
   try {
     const res = await call('passkeys_probe', { token_id: tok.id, pin: pin || null, extra });
     if (quickUnlock?.run !== run) return;
-    const got = quickUnlock.stopping || !res.complete ? {} : await fetchContents(tok);
+    const got = quickUnlock.stopping || !tokens.has(tok.id) ? {} : await fetchContents(tok);
     if (quickUnlock?.run !== run) return;
     const status = reportRead(tok, got, res, !!quickUnlock.stopping);
     finishQuickUnlock(status);
