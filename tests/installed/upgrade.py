@@ -129,7 +129,25 @@ observe('locked', locked=True)
 for name,value in saved.items():
     assert (profile/name).read_bytes()==value, name
 print('GNOME Keyring remained locked and the three files remained byte-identical')
-unlock()
+# Ask the same running Secret Service to unlock its collection.
+call='import secretstorage as s; c=s.get_default_collection(s.dbus_init()); c.unlock(); assert not c.is_locked()'
+u=subprocess.Popen([sys.executable,'-c',call])
+try:
+    until=time.monotonic()+20
+    while u.poll() is None and time.monotonic()<until:
+        time.sleep(.3)
+        wins=subprocess.check_output(['wmctrl','-lx'],text=True)
+        prompt=next((s for s in wins.splitlines() if 'gcr' in s.lower()),None)
+        if prompt:
+            subprocess.run(['xdotool','windowactivate','--sync',prompt.split()[0]],timeout=4,check=True)
+            subprocess.run(['xdotool','type','--file','-'],input=test_password,timeout=4,check=True)
+            subprocess.run(['xdotool','key','Return'],check=True)
+            break
+    assert u.wait(timeout=10)==0
+finally:
+    if u.poll() is None:
+        u.kill()
+        u.wait()
 assert not collection.is_locked()
 observe('recovery')
 wm.terminate()
