@@ -23,7 +23,7 @@ class ScannerConnectionTests(unittest.TestCase):
                                          options={}, pin_uv_protocols=[])
         self.addCleanup(patch.stopall)
         patch('fido2.hid.list_descriptors', return_value=[self.descriptor]).start()
-        self.open_connection = patch('fido2.hid.open_connection', return_value=self.connection).start()
+        self.open_connection = patch('keymelier_core.scanner._open_connection', return_value=self.connection).start()
         self.construct = patch('fido2.hid.CtapHidDevice', return_value=self.device).start()
         self.ctap_factory = patch('fido2.ctap2.Ctap2', return_value=self.ctap).start()
 

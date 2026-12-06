@@ -150,8 +150,12 @@ def backend_checks(root: Path, data_dir: Path, static_dir: Path, advisories) -> 
         return AESGCM(key).decrypt(nonce, AESGCM(key).encrypt(nonce, b"ok", b""), b"") == b"ok"
 
     def fido():
+        import sys
         import fido2.ctap2  # noqa: F401
         import fido2.hid
+        if sys.platform == "darwin":
+            from keymelier_core.macos_hid import MacConnection
+            return MacConnection.__module__
         return fido2.hid.__name__
 
     def smartcard():

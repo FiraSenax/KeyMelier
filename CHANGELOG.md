@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Release the native macOS HID device and its registry service after each FIDO
+  scan and operation. RC4 could lose both connected keys after prolonged
+  polling. Quitting and reopening the app restored access in the observed run.
+
 ## 1.8.9 — 2026-12-06
 
 RC4 adds PQC function tests and preview smart card support to the 1.8.9

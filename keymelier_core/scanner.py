@@ -1,3 +1,4 @@
+import sys
 import threading
 import time
 import uuid
@@ -142,12 +143,20 @@ def _apply_info(record: "TokenRecord", info) -> None:
     record.algorithms = algs
 
 
+def _open_connection(descriptor):
+    if sys.platform == "darwin":
+        from .macos_hid import MacConnection
+        return MacConnection(descriptor)
+    from fido2.hid import open_connection
+    return open_connection(descriptor)
+
+
 @contextmanager
 def _hid_device(descriptor):
     """Own the transport even when the CTAPHID handshake fails to construct a device."""
-    from fido2.hid import CtapHidDevice, open_connection
+    from fido2.hid import CtapHidDevice
 
-    connection = open_connection(descriptor)
+    connection = _open_connection(descriptor)
     try:
         yield CtapHidDevice(descriptor, connection)
     finally:
