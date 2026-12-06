@@ -51,6 +51,9 @@ packages and release checks passed. The owner confirmed installed RC3 empty
 FEITIAN reads, the YubiKey 5.8.0 read-after-settings sequence, and removal with
 an open PIN dialog or during reading followed by reconnect/recovery. Remaining
 UV, in-flight authentication and platform coverage is recorded in HARDWARE_TESTS.md.
+RC4 preparation (6 December) adds selectable FIDO2 tests and PQC preview
+applet support. The source and device results are recorded in HARDWARE_TESTS.md.
+Signed package acceptance for the new changes is pending.
 The application/package version remains
 1.8.9; the verified RC tag identifies
 the candidate. Publishing it does not approve a stable release or complete the

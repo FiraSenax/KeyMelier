@@ -196,6 +196,23 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.assertIn('--verify-tag --draft --prerelease --latest=false', publish)
         self.assertIn('--draft=false --prerelease --latest=false', publish)
 
+    def test_only_the_selected_rc_stays_in_draft(self):
+        import os
+        import subprocess
+
+        jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
+        publish = jobs['release-candidate']['steps'][-1]
+        self.assertEqual(publish['env']['RC_DRAFT_TAG'], '${{ vars.RC_DRAFT_TAG }}')
+        script = publish['run']
+        script = 'gh() { echo "$@"; }\n' + script[script.index('gh release create'):]
+        bash = str(Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'Git/bin/bash.exe') if sys.platform == 'win32' else 'bash'
+        tag = 'v1.8.9-rc.4'
+        for selected in ('', 'v1.8.9-rc.3', tag):
+            env = {**os.environ, 'GITHUB_REF_NAME': tag, 'RC_DRAFT_TAG': selected, 'GITHUB_STEP_SUMMARY': '/dev/null'}
+            result = subprocess.run([bash, '-ec', script], env=env, capture_output=True, text=True, check=True)
+            self.assertIn(f'release create {tag}', result.stdout)
+            self.assertEqual(f'release edit {tag}' in result.stdout, selected != tag)
+
     def test_rc_download_uses_the_successful_rehearsal_id_after_reruns(self):
         jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
         rehearsal = jobs['release-rehearsal']

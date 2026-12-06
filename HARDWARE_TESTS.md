@@ -398,8 +398,8 @@ a second YubiKey connected. Hardware results apply to the listed operations.
 | PIV certificate handling in KeyMelier | Passed | Initially the SDK saw applet version 0.0.1 and the PIV read failed. After resolving the preview version per connection, KeyService recognized each of the six PQC keys with its origin and policy, both alone and with its certificate. Every PEM export matched the original SHA-256 fingerprint. Slot 95 was checked empty before use and after each cleanup. The PIV PIN counter was 3 before and after the signature and encapsulation tests. |
 | Attestation signatures | Passed | Verified the packed FIDO attestation with its ES256 leaf key. For all six PIV keys the slot F9 certificate verified the ML-DSA-87 signature over the matching public key. |
 | Manufacturer trust chain | Not tested | The 2026 preview issuers were absent from the public preview CA bundle examined during this run. |
-| Other interfaces | Passed for discovery | FIDO2 getInfo over USB CCID reported all six algorithms. The KeyMelier source read the interface configuration, OpenPGP information and OATH status. OATH reported the placeholder version 0.0.1. |
-| OTP slot status in the source process | Failed | The macOS read returned `otp_permission`. |
+| Other interfaces | Passed for discovery | FIDO2 getInfo over USB CCID reported all six algorithms. The KeyMelier source read the interface configuration, OpenPGP information and OATH status. OATH initially reported the placeholder 0.0.1. Follow-up reads with the connection-specific correction resolved version 6.0.0 in OATH, PIV and OpenPGP. All three application information reads succeeded. |
+| OTP slot status in the source process | Failed | The macOS keyboard read returned `otp_permission`. A direct USB smart card status read then returned both slots. The end-to-end service check remains open after the OS reported no card in the reader. |
 | Signed desktop package, NFC, Windows, Linux, physical disconnect during operation | Not tested | The source tests and the Chrome run used USB on macOS. |
 
 ## Matrix
