@@ -14,6 +14,27 @@ import tomllib
 ROOT = Path(__file__).resolve().parent.parent
 
 
+# The last wheel version component identifies the Chromium branch, not
+# the patch level of the separate Qt WebEngine (including PDF) source.
+QT_VERSION = "6.12.1"
+WEBENGINE_WHEEL = "6.12.1.140"
+QT_WHEELS = dict.fromkeys(("pyside6", "pyside6-essentials", "pyside6-addons", "shiboken6"), QT_VERSION)
+QT_WHEELS.update({"pyside6-webengine": WEBENGINE_WHEEL, "pyside6-pdf": WEBENGINE_WHEEL})
+QT_MODULES = dict.fromkeys(("qtbase", "qtdeclarative", "qtpositioning", "qtwebchannel",
+                            "qtsvg", "qtwayland", "pyside-setup"), QT_VERSION)
+QT_MODULES["qtwebengine"] = "6.140.0"
+
+
+def qt_source_problems(versions, pins):
+    problems = ["Review Qt wheel/source pairing for " + name
+                for name, version in QT_WHEELS.items() if versions.get(name) != version]
+    expected = {f"{name}-everywhere-src-{version}.tar.xz": version for name, version in QT_MODULES.items()}
+    for filename in expected.keys() | pins.keys():
+        if filename not in expected or pins.get(filename, {}).get("version") != expected[filename]:
+            problems.append("Review Qt module sources/notices for " + filename)
+    return sorted(problems)
+
+
 def source_pins(root=ROOT):
     packages = tomllib.loads((root / 'uv.lock').read_text())['package']
     out = {}
@@ -44,10 +65,7 @@ def check(root=ROOT):
             problems.append('Review embedded sources/notices after upgrading ' + item['parent'])
         if item['component'] == 'nanobind' and versions.get('nanobind') != item['version']:
             problems.append('Controlled nanobind source differs from the build dependency lock')
-    qt = versions['pyside6']
-    for filename, item in json.loads((root / 'packaging/linux-sources.json').read_text()).items():
-        if '-everywhere' in filename and item['version'] != qt:
-            problems.append('Review Qt module sources/notices: ' + filename)
+    problems.extend(qt_source_problems(versions, json.loads((root / 'packaging/linux-sources.json').read_text())))
     runtime = json.loads((root / 'packaging/runtime-build.json').read_text())
     runtime_source = next(s for s in runtime['sources'] if s['component'] == 'type2-runtime')
     if not runtime_source['url'].endswith('/' + runtime['runtime_commit']):

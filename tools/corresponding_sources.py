@@ -151,10 +151,12 @@ def prepare(names, packages=()):
     notices = []
     if sys.platform.startswith("linux"):
         # Qt module mapping corresponds to QT_KEEP in keymelier.spec.
-        for name in ("PySide6-Essentials", "PySide6-Addons", "shiboken6"):
-            if distribution(name).version != "6.11.3":
-                raise ValueError("Review the Qt corresponding source archives after a version change")
+        from license_inputs import QT_WHEELS, qt_source_problems
         pins = json.loads((ROOT / "packaging/linux-sources.json").read_text())
+        versions = {name: distribution(name).version for name in QT_WHEELS}
+        errors = qt_source_problems(versions, pins)
+        if errors:
+            raise ValueError("\n".join(errors))
         sources += [{"component": filename.split("-everywhere")[0], "filename": filename, **pin}
                     for filename, pin in pins.items()]
         runtime_sources = json.loads((ROOT / 'packaging/runtime-build.json').read_text())['sources']

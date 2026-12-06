@@ -24,6 +24,8 @@ EXTRA_TEXTS = {
     "pyside6": ["LGPL-3.0.txt", "GPL-3.0.txt"],
     "pyside6-essentials": ["LGPL-3.0.txt", "GPL-3.0.txt"],
     "pyside6-addons": ["LGPL-3.0.txt", "GPL-3.0.txt"],
+    "pyside6-pdf": ["LGPL-3.0.txt", "GPL-3.0.txt"],
+    "pyside6-webengine": ["LGPL-3.0.txt", "GPL-3.0.txt"],
     "shiboken6": ["LGPL-3.0.txt", "GPL-3.0.txt"],
     "proxy-tools": ["proxy-tools-NOTICE.txt", "werkzeug-0.9.4-LICENSE.txt"],
 }
