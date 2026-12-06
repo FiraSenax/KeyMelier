@@ -14,6 +14,9 @@ jobs:
   macos:
     if: ${{ !startsWith(github.ref_name, 'vsigncheck-win-') }}
     runs-on: macos-15
+    defaults:
+      run:
+        shell: python3 -I -S tools/build_output_guard.py bash {0}
     environment: release-signing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -28,8 +31,7 @@ jobs:
         env:
           IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
-          security find-identity -v -p codesigning "$RUNNER_TEMP/keymelier-signing.keychain-db" | tee "$RUNNER_TEMP/ids.txt"
-          grep -qF "\"$IDENTITY\"" "$RUNNER_TEMP/ids.txt" || { echo "::error::MACOS_SIGN_IDENTITY is not a valid identity in the imported P12"; exit 1; }
+          security find-identity -v -p codesigning "$RUNNER_TEMP/keymelier-signing.keychain-db" | grep -F "\"$IDENTITY\"" >/dev/null || { echo "::error::MACOS_SIGN_IDENTITY is not a valid identity in the imported P12"; exit 1; }
       - name: Sign a test app (hardened runtime, timestamp)
         env:
           IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
@@ -57,17 +59,20 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
+          export -n APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD
           app="$RUNNER_TEMP/SignCheck.app"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/signcheck.zip"
           xcrun notarytool submit "$RUNNER_TEMP/signcheck.zip" --apple-id "$APPLE_ID" \
-            --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait --timeout 20m | tee "$RUNNER_TEMP/notary.txt"
-          grep -q "status: Accepted" "$RUNNER_TEMP/notary.txt" || { echo "::error::notarization not accepted"; exit 1; }
+            --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait --timeout 20m | tee /dev/stderr | grep -F "status: Accepted"
           xcrun stapler staple "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"
       - name: Remove temporary signing keychain
         if: always()
-        run: security delete-keychain "$RUNNER_TEMP/keymelier-signing.keychain-db" || true
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/keymelier-signing.p12"
+          security delete-keychain "$RUNNER_TEMP/keymelier-signing.keychain-db" || true
   windows:
     if: startsWith(github.ref_name, 'vsigncheck-win-')
     runs-on: windows-2022
@@ -85,47 +90,31 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile a harmless signing probe
-        shell: pwsh
+        shell: python -I -S tools/build_output_guard.py pwsh {0}
         run: |
           'class Probe { static void Main() {} }' | Set-Content "$env:RUNNER_TEMP\probe.cs"
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$env:RUNNER_TEMP\probe.exe" "$env:RUNNER_TEMP\probe.cs"
           if ($LASTEXITCODE -ne 0) { throw 'Probe compilation failed.' }
-      - name: Connect Certum SimplySign
-        if: vars.CERTUM_CERT_SHA1 != ''
-        uses: ./.github/actions/certum-connect
-        with:
-          username: ${{ secrets.CERTUM_USERNAME }}
-          totp-secret: ${{ secrets.CERTUM_TOTP_SECRET }}
-          thumbprint: ${{ vars.CERTUM_CERT_SHA1 }}
       # First-use bootstrap is confined to this non-publishing probe. Release
       # builds still require the exact thumbprint through certum-connect.
       - name: Require the independently verified certificate identity
         if: vars.CERTUM_CERT_SHA1 == ''
-        shell: pwsh
+        shell: python -I -S tools/build_output_guard.py pwsh {0}
         run: |
           if ($env:CERTUM_CERT_SERIAL -notmatch '^[0-9A-Fa-f]{1,40}$' -or
               [string]::IsNullOrWhiteSpace($env:CERTUM_CERT_COMMON_NAME)) {
             throw 'Set the serial number and common name from the issued Certum certificate before the first probe.'
           }
-      - name: Install the verified SimplySign client for the first probe
-        if: vars.CERTUM_CERT_SHA1 == ''
-        shell: pwsh
-        run: ./tools/install-simplysign.ps1
-      - name: Connect SimplySign to read the issued certificate
-        if: vars.CERTUM_CERT_SHA1 == ''
-        uses: jay0lee/certum-cloud-code-sign@a3324503499c49090869856eeeecfe95fb613d87
+      - name: Connect Certum SimplySign
+        uses: ./.github/actions/certum-connect
         with:
           username: ${{ secrets.CERTUM_USERNAME }}
-          totp_secret: ${{ secrets.CERTUM_TOTP_SECRET }}
-          version: '9.4.4.92'
-          totp_algorithm: SHA-256
-          totp_digits: '6'
-          totp_period: '30'
-          wait_for_cert_timeout: '60'
-          debug: 'false'
+          totp-secret: ${{ secrets.CERTUM_TOTP_SECRET }}
+          thumbprint: ${{ vars.CERTUM_CERT_SHA1 }}
+          bootstrap: ${{ vars.CERTUM_CERT_SHA1 == '' }}
       - name: Verify the expected identity and obtain its thumbprint
         if: vars.CERTUM_CERT_SHA1 == ''
-        shell: pwsh
+        shell: python -I -S tools/build_output_guard.py pwsh {0}
         run: |
           . ./tools/windows-signing.ps1
           $matchingCertificates = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object {
@@ -142,7 +131,7 @@ jobs:
           Write-Host "Verified certificate thumbprint: $($cert.Thumbprint)"
           "Verified Certum certificate: $($cert.Thumbprint); serial: $($cert.SerialNumber); expires: $($cert.NotAfter.ToUniversalTime().ToString('u'))" | Add-Content $env:GITHUB_STEP_SUMMARY
       - name: Sign and verify the probe with the issued certificate
-        shell: pwsh
+        shell: python -I -S tools/build_output_guard.py pwsh {0}
         run: ./tools/sign-windows.ps1 -Path "$env:RUNNER_TEMP/probe.exe"
       - name: Disconnect SimplySign
         if: always()

@@ -84,8 +84,9 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.assertIn('inputs.signed_rc', mac['env']['SIGN_MAC'])
         required = next(s for s in mac['steps'] if s.get('name') == 'Require signing and notarization for a signed RC')
         self.assertIn('exit 1', required['run'])
-        for secret in ('MACOS_CERTIFICATE_P12', 'MACOS_SIGN_IDENTITY', 'APPLE_ID', 'APPLE_TEAM_ID', 'APPLE_APP_PASSWORD'):
-            self.assertIn(secret, required['env'])
+        for secret in ('MACOS_CERTIFICATE_P12', 'MACOS_CERTIFICATE_PASSWORD', 'MACOS_SIGN_IDENTITY',
+                       'APPLE_ID', 'APPLE_TEAM_ID', 'APPLE_APP_PASSWORD'):
+            self.assertEqual(required['env'][secret + '_PRESENT'], "${{ secrets." + secret + " != '' }}")
         release = workflow['jobs']['release']
         self.assertIn("github.event_name == 'push'", release['if'])
         self.assertIn("startsWith(github.ref, 'refs/tags/v')", release['if'])
@@ -191,7 +192,7 @@ class ReleaseMetadataTests(unittest.TestCase):
                                         env={**os.environ, 'GITHUB_REF_NAME':ref, 'MAC_SIGNED':mac,
                                              'WIN_SIGNED':win, 'RC_ARTIFACT_ID':artifact})
                 self.assertEqual(result.returncode == 0, allowed, result.stderr)
-        publish = job['steps'][-1]['run']
+        publish = '\n'.join(step.get('run', '') for step in job['steps'])
         self.assertLess(publish.index('sha256sum --check'), publish.index('gh release create'))
         self.assertIn('--verify-tag --draft --prerelease --latest=false', publish)
         self.assertIn('--draft=false --prerelease --latest=false', publish)
@@ -201,9 +202,12 @@ class ReleaseMetadataTests(unittest.TestCase):
         import subprocess
 
         jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
-        publish = jobs['release-candidate']['steps'][-1]
+        steps = jobs['release-candidate']['steps']
+        publish = next(s for s in steps if 'gh release edit' in s.get('run', ''))
+        draft = next(s for s in steps if 'gh release create' in s.get('run', ''))
+        self.assertLess(steps.index(draft), steps.index(publish))
         self.assertEqual(publish['env']['RC_DRAFT_TAG'], '${{ vars.RC_DRAFT_TAG }}')
-        script = publish['run']
+        script = draft['run'] + '\n' + publish['run']
         script = 'gh() { echo "$@"; }\n' + script[script.index('gh release create'):]
         bash = str(Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'Git/bin/bash.exe') if sys.platform == 'win32' else 'bash'
         tag = 'v1.8.9-rc.4'
