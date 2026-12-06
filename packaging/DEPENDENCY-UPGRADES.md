@@ -201,7 +201,12 @@ and distribution evidence on each release platform.
 PR #70 advances the pinned dependency-review action to 5.0.1 and OSV
 scanner action to 2.7.1. Their workflow inputs and permissions stay the same.
 
-Both Linux runners retained an older libexpat1 binary after its matching
-source left the current Ubuntu index. Include libexpat1 in the existing APT
-install step following the index refresh. The exact source version, SHA-256,
-integrity and license checks still run on both architectures.
+Both Linux runners retained an older libexpat1 and libssl3t64 after their
+matching sources left the current Ubuntu index. The Ubuntu build now refreshes
+installed packages from `packaging/ubuntu-runtime-libraries.txt` following
+the index refresh. This sorted list is the union of the Debian binary package
+names (without architecture suffix) from the two RC3 Linux CycloneDX SBOMs,
+verified against the signed checksums. APT uses `--only-upgrade` for this list.
+Build prerequisites keep their existing installation step. Refresh the list
+from reviewed SBOMs when the bundled libraries change. The actual discovered
+packages still determine the required sources, hashes and license evidence.
