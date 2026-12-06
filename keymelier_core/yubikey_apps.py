@@ -1,15 +1,16 @@
 """YubiKey-only extras: OTP slots (short/long touch) and enabled applications
 per USB/NFC.
 
-OTP slots are reached through the key's keyboard (HID OTP) interface. On macOS
+OTP writes use the key's keyboard (HID OTP) interface. On macOS
 that needs the "Input Monitoring" permission for KeyMelier; without it opening
-the device fails with kIOReturnNotPermitted.
+that interface fails with kIOReturnNotPermitted. Slot status can also be read
+over USB CCID after matching the device serial on the same connection.
 """
 
 import logging
 import sys
 
-from keymelier_core.cards import CardError, map_card_error
+from keymelier_core.cards import CardError, applet_session, map_card_error
 
 logger = logging.getLogger(__name__)
 
@@ -81,21 +82,44 @@ def _otp_device(serial: str | None):
     raise CardError("The key's OTP interface is not available.", "no_otp", status=404)
 
 
+def _slot_state(session) -> dict:
+    state = session.get_config_state()
+    return {
+        "slots": [
+            {"slot": n, "configured": bool(state.is_configured(n)),
+             "touch": bool(state.is_touch_triggered(n)) if state.is_configured(n) else None}
+            for n in (1, 2)
+        ],
+        "led_inverted": bool(state.is_led_inverted()),
+    }
+
+
+def otp_card_status(conn, serial: str) -> dict:
+    from yubikit.core import TRANSPORT
+    from yubikit.management import CAPABILITY, ManagementSession
+    from yubikit.yubiotp import YubiOtpSession
+
+    try:
+        if conn.transport != TRANSPORT.USB or not serial:
+            raise CardError("No matching USB connection.", "no_card", status=404)
+        info = ManagementSession(conn).read_device_info()
+        if not info.serial or str(info.serial) != str(serial):
+            raise CardError("The selected key is no longer connected.", "not_found", status=404)
+        if not (info.config.enabled_capabilities.get(TRANSPORT.USB, 0) & CAPABILITY.OTP):
+            raise CardError("USB OTP status is unavailable.", "no_otp", status=404)
+        return _slot_state(applet_session(conn, YubiOtpSession))
+    except CardError:
+        raise
+    except Exception as e:
+        raise map_card_error(e) from None
+
+
 def otp_status(serial: str | None) -> dict:
     from yubikit.yubiotp import YubiOtpSession
 
     conn = _otp_device(serial)
     try:
-        session = YubiOtpSession(conn)
-        state = session.get_config_state()
-        return {
-            "slots": [
-                {"slot": n, "configured": bool(state.is_configured(n)),
-                 "touch": bool(state.is_touch_triggered(n)) if state.is_configured(n) else None}
-                for n in (1, 2)
-            ],
-            "led_inverted": bool(state.is_led_inverted()),
-        }
+        return _slot_state(applet_session(conn, YubiOtpSession))
     except CardError:
         raise
     except Exception as e:

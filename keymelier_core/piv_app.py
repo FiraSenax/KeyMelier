@@ -13,7 +13,7 @@ Management key handling, in this order:
 import logging
 from datetime import datetime, timedelta, timezone
 
-from keymelier_core.cards import CardError, map_card_error
+from keymelier_core.cards import CardError, applet_session, map_card_error
 
 logger = logging.getLogger(__name__)
 
@@ -31,27 +31,9 @@ MAX_PIN = 8
 
 
 def _session(conn):
-    from yubikit.management import ManagementSession, RELEASE_TYPE
     from yubikit.piv import PivSession
     try:
-        session = PivSession(conn)
-        if session.version != (0, 0, 1):
-            return session
-
-        # Preview applets report 0.0.1. Resolve the qualifier on this
-        # connection, then reselect PIV. The SDK configures transport and
-        # management-key metadata during construction using self.version.
-        qualifier = ManagementSession(conn).read_device_info().version_qualifier
-        if qualifier.type == RELEASE_TYPE.FINAL or qualifier.version < (5, 3, 0):
-            raise CardError("PIV preview firmware could not be identified.", "card_error")
-
-        class PreviewSession(PivSession):
-            @property
-            def version(self):
-                raw = super().version
-                return qualifier.version if raw == (0, 0, 1) else raw
-
-        return PreviewSession(conn)
+        return applet_session(conn, PivSession)
     except Exception as e:
         raise map_card_error(e) from None
 

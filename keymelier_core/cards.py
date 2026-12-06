@@ -25,6 +25,40 @@ class CardError(PinError):
     """User-facing smart card error."""
 
 
+def applet_session(conn, session_type):
+    """Resolve the YubiKey preview version within this smart card connection."""
+    from yubikit.core import ApplicationNotAvailableError
+    from yubikit.management import ManagementSession, RELEASE_TYPE
+
+    placeholder = (0, 0, 1)
+    session = session_type(conn)
+    if session.version != placeholder:
+        return session
+
+    # Selecting management deselects the original applet. Even a generic
+    # card with a literal version 0.0.1 needs its applet selected again.
+    try:
+        qualifier = ManagementSession(conn).read_device_info().version_qualifier
+    except ApplicationNotAvailableError:
+        return session_type(conn)
+    if qualifier.type == RELEASE_TYPE.FINAL or qualifier.version < (5, 3, 0):
+        return session_type(conn)
+
+    class PreviewSession(session_type):
+        @property
+        def version(self):
+            # The SDK configures APDUs and capabilities during construction.
+            raw = super().version
+            return qualifier.version if raw == placeholder else raw
+
+    session = PreviewSession(conn)
+    # The pinned OpenPGP SDK checks the backing version directly on some
+    # error paths. Keep it consistent with the public version on this object.
+    if getattr(session, "_version", None) == placeholder:
+        session._version = qualifier.version
+    return session
+
+
 # Applications KeyMelier can show, with the AID used to detect them
 def _aids():
     from yubikit.core.smartcard import AID
