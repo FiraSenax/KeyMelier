@@ -85,16 +85,9 @@ async function recheckAllKeys() {
   }
 }
 
-// Resolves once the unlock / search dialog is closed again
-function dialogClosed() {
-  return new Promise(resolve => {
-    const tick = () => (quickUnlock ? setTimeout(tick, 150) : resolve());
-    tick();
-  });
-}
-
-// One key after another with the existing flows; stops when the user cancels
+// Only the current read can advance the batch.
 async function readAllKeys() {
+  if (keysBusy || quickUnlock) return;
   keysBusy = 'read';
   renderPanel();
   const ids = [...tokens.values()].filter(tok => !tok.offline).map(tok => tok.id);
@@ -105,16 +98,12 @@ async function readAllKeys() {
       if (!tok) continue;
       // A key without PIN cannot be read yet (it would only point to the PIN tab): skip it
       if (canManage(tok) && !tok.options?.clientPin && !tok.options?.uv) continue;
-      if (canManage(tok) && (tok.options?.clientPin || tok.options?.uv) && isUnlocked(id, 'read')) {
-        await readContentsNow(tok);
-        done++;
-        continue;
+      const status = quickUnlock ? 'cancelled' : await readKey(tok);
+      if (status === 'cancelled' || status === 'removed') {
+        showToast(t('keys.readStopped', { n: done }), 'info');
+        break;
       }
-      await readKey(tok);                       // opens the unlock or search dialog
-      await dialogClosed();
-      const handled = canManage(tok) ? isUnlocked(id, 'read') : !!historyKeys.get(tok.history_id)?.probe;
-      if (!handled) { showToast(t('keys.readStopped', { n: done }), 'info'); break; }
-      done++;
+      if (status === 'success') done++;
     }
   } finally {
     keysBusy = null;

@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## 1.8.9 — 2026-12-06
+
+RC5 addresses problems found while testing RC4 with two USB keys. Physical
+acceptance of the candidate is tracked in HARDWARE_TESTS.md.
+
+- Report which parts of a key were read when a smart card is unavailable, an
+  application is locked or the device is unplugged. Keep known inventory for
+  areas that could not be read. Apply the same feedback after a passkey search.
+- Make “Read all” wait for the current read, stop on cancellation or removal
+  during the read and count only complete results. A previous passkey search
+  never advances the batch.
+- Show the test result for the selected signature algorithm. Results stay
+  in memory for the current connection and disappear on unplug. Switching
+  algorithms keeps the form intact and never initiates a test.
+- Bound repeated busy responses during background FIDO discovery, including
+  the initial device information request. Continue polling other keys and
+  try the busy device again later. Explicit operations keep their behavior.
+- Check build output and diagnostic attachments before sharing them in CI.
+  Withhold output from protected signing steps.
 
 - Release the native macOS HID device and its registry service after each FIDO
   scan and operation. RC4 could lose both connected keys after prolonged
@@ -15,10 +33,7 @@
   checks the reader's identity again. FIDO remains available. Devices without
   an advertised smart card interface keep their previous display.
 
-## 1.8.9 — 2026-12-06
-
-RC4 adds PQC function tests and preview smart card support to the 1.8.9
-management fixes. Hardware acceptance remains in progress before stable.
+RC4 introduced the following changes.
 
 - Choose a signature algorithm in the FIDO2 function test, including ML-DSA-44, -65 and -87 on supported keys. Separate touch prompts guide registration and sign-in. The test checks the selected algorithm, relying party, credential, user presence, required verification and signature. The default for existing callers remains ES256. Packaged startup tests verify all three ML-DSA parameter sets using ephemeral software keys and check rejection of a changed message.
 - Resolve the preview firmware version on each PIV, OATH and OpenPGP connection. Recognize six ML-DSA and ML-KEM PIV slot types and export their existing certificates. The desktop app retains its existing key-generation algorithms. The preview issuer trust chain remains unverified.

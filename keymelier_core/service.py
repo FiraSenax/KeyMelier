@@ -623,20 +623,36 @@ class KeyService:
         """After an unlock: read what is on the key in one go (passkeys, and
         authenticator/OpenPGP/PIV where present) so the history and the
         account overview are current. Best effort – each part may fail."""
-        result = {"sites": None, "oath": None, "openpgp": None, "piv": None, "failed": [], "removed": False}
+        result = {"sites": None, "oath": None, "openpgp": None, "piv": None,
+                  "failed": [], "locked": [], "removed": False}
         try:
             data = self.passkeys(token_id)
             if data.get("unlocked"):
                 result["sites"] = len(data.get("rps", []))
             elif data.get("supported"):
                 result["failed"].append("passkeys")
+                result["locked"].append("passkeys")
+        except DeviceNotFound:
+            result["failed"].append("passkeys")
+            result["removed"] = True
+            return result
         except Exception as e:
             logger.info("read_contents passkeys: %s", type(e).__name__)
             result["failed"].append("passkeys")
         try:
-            apps = self.card_apps(token_id).get("apps", {})
+            discovery = self.card_apps(token_id)
+            apps = discovery["apps"]
+            # A FIDO-only key may have no card reader. An explicitly
+            # advertised CCID interface or an error during discovery
+            # means the inventory could not be refreshed.
+            if discovery.get("expected_reader") or discovery.get("code") not in (None, "no_card"):
+                result["failed"].append("reader")
+        except DeviceNotFound:
+            result["removed"] = True
+            return result
         except Exception as e:
             logger.info("read_contents card apps: %s", type(e).__name__)
+            result["failed"].append("reader")
             apps = {}
         for app, reader in (("oath", self.oath), ("openpgp", self.openpgp), ("piv", self.piv)):
             if not apps.get(app):
@@ -644,20 +660,26 @@ class KeyService:
             try:
                 data = reader(token_id)
                 if app == "oath":
-                    result["oath"] = len(data["accounts"]) if data.get("unlocked") else None
+                    if data.get("unlocked"):
+                        result["oath"] = len(data["accounts"])
+                    else:
+                        result["failed"].append("oath")
+                        result["locked"].append("oath")
                 elif app == "openpgp":
                     result["openpgp"] = sum(1 for k in data["keys"] if k["present"])
                 else:
                     result["piv"] = sum(1 for s in data["slots"] if s["cert"])
+            except DeviceNotFound:
+                result["failed"].append(app)
+                result["removed"] = True
+                return result
             except Exception as e:
                 logger.info("read_contents %s: %s", app, type(e).__name__)
                 result["failed"].append(app)
-        if result["failed"]:
-            # Nothing is written for a part that failed; say whether the key left
-            try:
-                self._scanner.get(token_id)
-            except DeviceNotFound:
-                result["removed"] = True
+        try:
+            self._scanner.get(token_id)
+        except DeviceNotFound:
+            result["removed"] = True
         return result
 
     def lock(self, token_id: str) -> dict:

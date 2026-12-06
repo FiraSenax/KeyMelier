@@ -549,7 +549,7 @@ async function main() {
         await new Promise(r => setTimeout(r,0));
         return requests.length === 1 && requests[0].algorithm === -49 && requests[0].token_id === token.id
           && progress.includes('ML-DSA-65') && progress.includes(t('ft.step.signIn'))
-          && !card.querySelector('.att-summary') && functionTests.get(token.id).result.ok;
+          && !card.querySelector('.att-summary') && functionTests.get(token.id).results.get(-49).ok;
       } finally {
         api.call = original;
         selectToken('demo-yk5');
@@ -1084,6 +1084,9 @@ async function main() {
     await until('!!$("diag-preview")', 'works without a key');
     await press('Escape');
     await js('location.hash = ""');
+  });
+  await test('read feedback, dialog completion, batch cancellation and algorithm results', async () => {
+    await callPage(send, require('./read_results.cjs'));
   });
   await test('no uncaught errors or console errors on the page', async () => {
     assert(!pageErrors.length, pageErrors.join('\n'));

@@ -9,35 +9,11 @@ import logging
 from contextlib import ExitStack
 from queue import Queue
 
-from fido2.ctap import CtapError
-from fido2.hid import CTAPHID, CtapHidDevice, macos
+from fido2.hid import macos
 
-from keymelier_core.scanner import DeviceBusy
+from keymelier_core.hid_channel import InitialChannelDevice as MacDevice  # noqa: F401
 
 logger = logging.getLogger(__name__)
-
-
-class MacDevice(CtapHidDevice):
-    """Let the scanner move on if the initial channel allocation stays busy."""
-
-    def __init__(self, descriptor, connection):
-        self._init_busy = 0
-        super().__init__(descriptor, connection)
-        self._init_busy = None
-
-    def _do_call(self, cmd, data, event, on_keepalive):
-        try:
-            return super()._do_call(cmd, data, event, on_keepalive)
-        except CtapError as exc:
-            # In 2.2.1 call() waits 100 ms and retries CHANNEL_BUSY without
-            # a deadline. __init__ passes no cancellation event. Allow two
-            # retries for a transient response, then release the connection.
-            if (self._init_busy is not None and cmd == CTAPHID.INIT
-                    and exc.code == CtapError.ERR.CHANNEL_BUSY):
-                self._init_busy += 1
-                if self._init_busy >= 3:
-                    raise DeviceBusy(self.descriptor.path) from exc
-            raise
 
 
 def _create_device(path):

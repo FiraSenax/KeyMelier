@@ -572,13 +572,17 @@ function accountCheck(token) {
 // Managed keys: unlock dialog (PIN/fingerprint) that reads afterwards, or
 // read right away while still unlocked. FIDO 2.0 keys: the passkey search.
 async function readKey(tok) {
-  if (!tok || tok.offline) return;
-  if (!canManage(tok)) return openProbe(tok.id);
-  if (!tok.options?.clientPin && !tok.options?.uv) { showToast(t('read.needPin'), 'info'); return switchTab('pin'); }
-  if (!isUnlocked(tok.id, 'read')) return quickLockToggle(tok.id, true);
+  if (!tok || tok.offline || !tokens.has(tok.id)) return 'removed';
+  if (!canManage(tok)) return readDialog(tok.id, 'probe');
+  if (!tok.options?.clientPin && !tok.options?.uv) {
+    showToast(t('read.needPin'), 'info');
+    switchTab('pin');
+    return 'skipped';
+  }
+  if (!isUnlocked(tok.id, 'read')) return readDialog(tok.id, 'pin');
   $('read-btn').disabled = true;
   try {
-    await readContentsNow(tok);
+    return await readContentsNow(tok);
   } finally {
     $('read-btn').disabled = false;
   }
@@ -586,35 +590,58 @@ async function readKey(tok) {
 
 const READ_PARTS = { passkeys: 'tile.passkeys', oath: 'tile.oath', openpgp: 'tab.openpgp', piv: 'tab.piv' };
 
-async function readContentsNow(tok) {
-  let got;
+// The same feedback for a direct read and the supplementary read after a search.
+function reportRead(tok, got, probe = null, cancelled = false) {
+  const parts = [];
+  const failed = new Set(got.failed || []);
+  if (probe) {
+    const n = probe.found.reduce((sum, site) => sum + site.count, 0);
+    parts.push(t('probe.found', { n, sites: probe.found.length }));
+    if (cancelled || !probe.complete) parts.push(t('probe.sum.stoppedShort'));
+    if (probe.counts?.error || probe.counts?.uv_required || probe.counts?.unsupported
+        || probe.found.some(site => site.partial)) failed.add('passkeys');
+  } else if (got.sites != null) parts.push(t('ql.got.sites', { n: got.sites }));
+  if (got.oath != null) parts.push(t('ql.got.oath', { n: got.oath }));
+  if (got.openpgp != null) parts.push(t('ql.got.pgp', { n: got.openpgp }));
+  if (got.piv != null) parts.push(t('ql.got.piv', { n: got.piv }));
+  const hasResults = parts.length > 0;
+  for (const id of failed) {
+    if (id === 'reader') parts.push(t('read.reader'));
+    else {
+      const part = t(READ_PARTS[id] || id);
+      parts.push(t(got.locked?.includes(id) ? 'read.locked' : 'read.incomplete', { part }));
+    }
+  }
+  if (got.error) parts.push(got.error);
+  let status;
+  if (got.removed || !tokens.has(tok.id)) {
+    parts.push(t('read.disconnected'));
+    status = 'removed';
+  } else if (cancelled) status = 'cancelled';
+  else if (failed.size || got.error || (probe && !probe.complete)) status = hasResults ? 'partial' : 'failed';
+  else if (hasResults) status = 'success';
+  else {
+    parts.push(t('read.empty'));
+    status = 'skipped';
+  }
+  const type = status === 'success' ? 'success' : ['cancelled', 'skipped'].includes(status) ? 'info' : 'error';
+  showToast([displayName(tok), ...parts].join(' · '), type);
+  return status;
+}
+
+async function fetchContents(tok) {
   try {
-    got = await call('read_contents', { token_id: tok.id });
+    return await call('read_contents', { token_id: tok.id });
   } catch (e) {
-    showToast(errorMessage(e), 'error');
-    return;
+    return { error: errorMessage(e) || t('read.error'), removed: e.data?.code === 'not_found' };
   }
-  if (got.removed) {
-    // nothing that failed was recorded – the known state stays as it was
-    showToast(t('read.removed', { name: displayName(tok) }), 'error');
-    await loadHistory();
-    render();
-    return;
-  }
-  const parts = [
-    got.sites != null ? t('ql.got.sites', { n: got.sites }) : '',
-    got.oath != null ? t('ql.got.oath', { n: got.oath }) : '',
-    got.openpgp ? t('ql.got.pgp', { n: got.openpgp }) : '',
-    got.piv ? t('ql.got.piv', { n: got.piv }) : '',
-  ].filter(Boolean);
-  if (got.failed?.length) {
-    showToast(t('read.partial', { parts: got.failed.map(p => t(READ_PARTS[p] || p)).join(', ') })
-      + (parts.length ? ` – ${parts.join(', ')}` : ''), 'error');
-  } else {
-    showToast(t('ql.done', { name: displayName(tok) }) + (parts.length ? ` – ${parts.join(', ')}` : ''), 'success');
-  }
+}
+
+async function readContentsNow(tok) {
+  const status = reportRead(tok, await fetchContents(tok));
   await loadHistory();
   render();
+  return status;
 }
 
 // ── Backup & loss view ──────────────────────────────────────────────────────
@@ -1422,7 +1449,7 @@ function onTokenDisconnected(data) {
   functionTests.delete(data.id);
   unlockedUntil.delete(data.id);
   unlockedScopes.delete(data.id);
-  if (quickUnlock?.id === data.id) { clearSecretInputs($('quick-unlock')); quickUnlock = null; renderQuickUnlock(); }
+  if (quickUnlock?.id === data.id) finishQuickUnlock('removed');
   cardApps.delete(data.id);
   cardRetries.delete(data.id);
   cardWarning.delete(data.id);

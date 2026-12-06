@@ -143,18 +143,19 @@ def _apply_info(record: "TokenRecord", info) -> None:
     record.algorithms = algs
 
 
-def _hid_backend():
+def _hid_backend(*, discovery=False):
+    from .hid_channel import DiscoveryDevice
     if sys.platform == "darwin":
         from .macos_hid import MacConnection, MacDevice
-        return MacConnection, MacDevice
+        return MacConnection, DiscoveryDevice if discovery else MacDevice
     from fido2.hid import open_connection, CtapHidDevice
-    return open_connection, CtapHidDevice
+    return open_connection, DiscoveryDevice if discovery else CtapHidDevice
 
 
 @contextmanager
-def _hid_device(descriptor):
+def _hid_device(descriptor, *, discovery=False):
     """Own the transport even when the CTAPHID handshake fails to construct a device."""
-    open_connection, device = _hid_backend()
+    open_connection, device = _hid_backend(discovery=discovery)
     connection = open_connection(descriptor)
     try:
         yield device(descriptor, connection)
@@ -182,7 +183,7 @@ class TokenScanner:
         self._device_locks: dict[str, threading.Lock] = {}
         # Only the polling thread uses these deadlines. Explicit sessions
         # still acquire the device lock and perform their own identity check.
-        self._init_retry: dict[str, tuple[float, int]] = {}
+        self._discovery_retry: dict[str, tuple[float, int]] = {}
         self._model_status: dict[str, str] = {}  # path -> status from MDS/advisories only
         self._vendor_checked: dict[str, float] = {}  # path -> last management read attempt
 
@@ -244,16 +245,16 @@ class TokenScanner:
             from fido2.ctap2 import Ctap2
             descriptors = list(list_descriptors())
         except Exception as e:
-            self._init_retry.clear()
+            self._discovery_retry.clear()
             logger.debug("HID enumerate error: %s", type(e).__name__)
             return result, busy
 
-        if self._init_retry:
+        if self._discovery_retry:
             attached = {str(d.path) for d in descriptors}
-            self._init_retry = {k: v for k, v in self._init_retry.items() if k in attached}
+            self._discovery_retry = {k: v for k, v in self._discovery_retry.items() if k in attached}
         for desc in descriptors:
             path_key = str(desc.path)
-            retry_at, previous_delay = self._init_retry.get(path_key, (0.0, 0))
+            retry_at, previous_delay = self._discovery_retry.get(path_key, (0.0, 0))
             if previous_delay and time.monotonic() < retry_at:
                 busy.add(path_key)
                 continue
@@ -262,9 +263,9 @@ class TokenScanner:
                 busy.add(path_key)
                 continue
             try:
-                with _hid_device(desc) as dev:
-                    self._init_retry.pop(path_key, None)
+                with _hid_device(desc, discovery=True) as dev:
                     info = Ctap2(dev).info
+                    self._discovery_retry.pop(path_key, None)
                     with self._lock:
                         known = self._known.get(path_key)
 
@@ -320,15 +321,14 @@ class TokenScanner:
                         self._vendor_checked[path_key] = time.monotonic()
                     result[path_key] = record
             except DeviceBusy:
-                # macOS uses a registry entry ID for this physical connection.
-                # An INIT busy reply gives no new identity. Keep an existing
+                # A busy reply gives no new identity. Keep an existing
                 # record while backing off. The beta recovered after a quiet
                 # interval of about 12 seconds in the observed run.
                 busy.add(path_key)
                 delay = min(16, max(1, 2 * previous_delay))
-                self._init_retry[path_key] = (time.monotonic() + delay, delay)
+                self._discovery_retry[path_key] = (time.monotonic() + delay, delay)
             except Exception as e:
-                self._init_retry.pop(path_key, None)
+                self._discovery_retry.pop(path_key, None)
                 logger.debug("Could not read CTAP2 info from device: %s", type(e).__name__)
             finally:
                 lock.release()

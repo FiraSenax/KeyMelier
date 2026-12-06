@@ -212,13 +212,14 @@ async function main() {
       markUnlocked(token.id, 300, 'settings');
       check('settings unlock is not sufficient to read passkeys', isUnlocked(token.id) && !isUnlocked(token.id, 'read'));
       arm('unlock');
-      await readKey(token);
+      const reading = readKey(token);
       check('read after settings opens PIN dialog without locking or reading', calls.length === 0
         && quickUnlock?.id === token.id && !!document.querySelector('#quick-unlock .ql-pin'));
       document.querySelector('#quick-unlock .ql-pin').value = 'synthetic-pin';
       const readUnlock = quickUnlockSubmit();
       check('sidebar PIN requests read scope', calls.length === 1 && calls[0].args.scope === 'read');
       fail(); await readUnlock; closeQuickUnlock();
+      check('failed PIN followed by cancel completes the pending read', await reading === 'cancelled');
       quickUnlock = {id: token.id, mode: 'uv', busy: false}; arm('unlock');
       const readUv = quickUnlockUv();
       check('sidebar UV requests read scope', calls.length === 1 && calls[0].args.scope === 'read');

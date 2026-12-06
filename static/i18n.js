@@ -5441,3 +5441,20 @@ for (const [lang, [title, message]] of Object.entries({
   ko: ['보안 입력 활성화됨', 'macOS 보안 입력이 활성화되어 입력 모니터링이 허용되어 있어도 OTP 접근이 차단될 수 있습니다. 다른 앱에서 비밀번호 입력을 마친 후 다시 시도하세요. 문제가 계속되면 작업을 저장하고 로그아웃한 후 다시 로그인하거나 Mac을 재시동하세요.'],
   zh: ['安全输入已启用', 'macOS 安全输入已启用，即使已允许输入监控，也可能阻止 OTP 访问。请先完成其他应用中的密码输入，再重试。如果问题仍然存在，请保存工作后退出登录并重新登录，或重新启动 Mac。'],
 })) Object.assign(STRINGS[lang], { 'otp.secureInput.title': title, 'err.otp_secure_input': message });
+
+for (const [lang, [reader, locked, incomplete, disconnected, empty, error, untested]] of Object.entries({
+  de: ['Smartcard nicht erreichbar', '{part} gesperrt', '{part} nicht vollständig gelesen', 'Schlüssel beim Auslesen abgezogen. Stecke ihn wieder ein und versuche es erneut.', 'Keine auslesbaren Bereiche', 'Auslesen fehlgeschlagen', 'Noch nicht getestet'],
+  en: ['Smart card unavailable', '{part} locked', '{part} not fully read', 'Key removed during read. Plug it back in and try again.', 'No readable sections', 'Read failed', 'Not tested yet'],
+  es: ['Tarjeta inteligente inaccesible', '{part} requiere desbloqueo', 'Lectura incompleta de {part}', 'Llave desconectada durante la lectura. Vuelve a conectarla e inténtalo de nuevo.', 'Sin secciones legibles', 'Error de lectura', 'Aún sin probar'],
+  fr: ['Carte à puce inaccessible', 'Déverrouillage requis pour {part}', 'Lecture incomplète de {part}', 'Clé débranchée pendant la lecture. Rebranchez-la et réessayez.', 'Aucune section lisible', 'Échec de lecture', 'Pas encore testé'],
+  it: ['Smart card non raggiungibile', 'Sblocco richiesto per {part}', 'Lettura incompleta di {part}', 'Chiave scollegata durante la lettura. Ricollegala e riprova.', 'Nessuna sezione leggibile', 'Lettura non riuscita', 'Non ancora testato'],
+  pt: ['Cartão inteligente inacessível', '{part} requer desbloqueio', 'Leitura incompleta de {part}', 'Chave desligada durante a leitura. Volte a ligá-la e tente novamente.', 'Sem secções legíveis', 'Falha na leitura', 'Ainda não testado'],
+  nl: ['Smartcard onbereikbaar', '{part} vergrendeld', '{part} onvolledig gelezen', 'Sleutel losgekoppeld tijdens het uitlezen. Sluit hem weer aan en probeer het opnieuw.', 'Geen leesbare onderdelen', 'Uitlezen mislukt', 'Nog niet getest'],
+  pl: ['Karta inteligentna niedostępna', '{part} wymaga odblokowania', 'Niepełny odczyt {part}', 'Klucz odłączono podczas odczytu. Podłącz go ponownie i spróbuj jeszcze raz.', 'Brak sekcji do odczytu', 'Błąd odczytu', 'Jeszcze nie przetestowano'],
+  ja: ['スマートカードに接続できません', '{part}はロック中', '{part}の読み取りが不完全です', '読み取り中にキーが切断されました。再接続してから再試行してください。', '読み取り可能な項目がありません', '読み取りに失敗しました', '未テスト'],
+  ko: ['스마트 카드에 연결할 수 없음', '{part} 잠김', '{part} 읽기 미완료', '읽는 도중 키 연결이 끊겼습니다. 다시 연결한 후 시도하세요.', '읽을 수 있는 항목 없음', '읽기 실패', '아직 테스트하지 않음'],
+  zh: ['智能卡无法连接', '{part}已锁定', '{part}读取不完整', '读取期间密钥已断开连接。请重新插入并重试。', '没有可读取的项目', '读取失败', '尚未测试'],
+})) Object.assign(STRINGS[lang], {
+  'read.reader': reader, 'read.locked': locked, 'read.incomplete': incomplete,
+  'read.disconnected': disconnected, 'read.empty': empty, 'read.error': error, 'ft.untested': untested,
+});
