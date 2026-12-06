@@ -19,7 +19,7 @@ class OtherTransportTests(unittest.TestCase):
 
 
 class PacketPeer:
-    """Single-packet INIT and ping responses for the actual FIDO HID parser."""
+    """Single-packet INIT, getInfo and ping responses for the actual FIDO HID parser."""
 
     def __init__(self, *answers):
         self.answers = deque(answers)
@@ -35,6 +35,11 @@ class PacketPeer:
         answer = self.answers.popleft()  # An extra retry must fail the test.
         if isinstance(answer, CtapError.ERR):
             return packet[:4] + bytes([0x80 | CTAPHID.ERROR, 0, 1, answer])
+        if answer == 'info':
+            from fido2 import cbor
+            assert packet[4] == 0x80 | CTAPHID.CBOR and packet[7] == 4
+            reply = bytes([0]) + cbor.encode({1: ['FIDO_2_0'], 3: bytes(16)})
+            return packet[:5] + len(reply).to_bytes(2, 'big') + reply
         if answer == 'echo':
             return packet
         nonce = packet[7:15]
@@ -42,6 +47,57 @@ class PacketPeer:
             nonce = bytes(b ^ 0xff for b in nonce)
         reply = nonce + bytes.fromhex('0000002a 02 06 00 00 04')
         return packet[:5] + len(reply).to_bytes(2, 'big') + reply
+
+
+class DiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        from fido2.ctap import CtapError
+        self.busy = CtapError.ERR.CHANNEL_BUSY
+        self.first, self.other = [SimpleNamespace(path=path, report_size_out=64, product_name="demo")
+                                  for path in ("first", "other")]
+
+    def test_busy_get_info_releases_first_key_and_reads_second_then_recovers(self):
+        from keymelier_core.hid_channel import DiscoveryDevice
+        self.assertIs(scanner._hid_backend(discovery=True)[1], DiscoveryDevice)
+        peers = []
+
+        def connect(desc):
+            replies = [self.busy] * 3 if desc == self.first and len(peers) < 4 else ['info']
+            peer = PacketPeer('ok', *replies)
+            peer.close = Mock()
+            peers.append(peer)
+            return peer
+
+        self.enterContext(patch('fido2.hid.list_descriptors', return_value=[self.first, self.other]))
+        backend = self.enterContext(patch.object(scanner, '_hid_backend', return_value=(connect, DiscoveryDevice)))
+        self.enterContext(patch.object(scanner.vendor_info, 'read', return_value=None))
+        # Mock the scanner clock without changing the native transport clock.
+        clock = self.enterContext(patch.object(scanner, 'time'))
+        scan = scanner.TokenScanner()
+        for now in (100, 101, 102):
+            clock.monotonic.return_value = now
+            records, busy = scan._enumerate_devices()
+            self.assertEqual((set(records), busy), ({'other'}, {'first'}))
+        # The second consecutive busy result postpones the next attempt by two seconds.
+        self.assertEqual([len(p.sent) for p in peers], [4, 2, 4, 2, 2])
+        clock.monotonic.return_value = 103
+        records, busy = scan._enumerate_devices()
+        self.assertEqual((set(records), busy), ({'first', 'other'}, set()))
+        for peer in peers:
+            peer.close.assert_called_once_with()
+        self.assertTrue(all(c.kwargs == {'discovery': True} for c in backend.call_args_list))
+
+    def test_transient_replies_get_a_fresh_budget_for_each_command(self):
+        from fido2.ctap2 import Ctap2
+        peer = PacketPeer(self.busy, self.busy, 'ok', self.busy, self.busy, 'info')
+        _, device = scanner._hid_backend(discovery=True)
+        self.assertEqual(Ctap2(device(self.first, peer)).info.versions, ['FIDO_2_0'])
+
+    def test_explicit_session_retains_get_info_retry_behavior(self):
+        from fido2.ctap2 import Ctap2
+        peer = PacketPeer('ok', self.busy, self.busy, self.busy, 'info')
+        _, device = scanner._hid_backend()
+        self.assertEqual(Ctap2(device(self.first, peer)).info.versions, ['FIDO_2_0'])
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS FIDO2 bindings')

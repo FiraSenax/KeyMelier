@@ -107,9 +107,20 @@ function markUnlocked(id, ttlSeconds, scope = null) {
   renderSidebar();
 }
 
+// One completion per dialog. Switching PIN/UV or retrying keeps its owner.
+function readDialog(id, mode) {
+  const tok = tokens.get(id);
+  if (!tok) return Promise.resolve('removed');
+  if (quickUnlock) closeQuickUnlock();
+  return new Promise(finish => {
+    quickUnlock = { id, mode, busy: false, error: null, finish };
+    if (mode === 'pin' && tok.options?.uv === true) quickUnlockUv();
+    else renderQuickUnlock();
+  });
+}
+
 function openProbe(id) {
-  quickUnlock = { id, mode: 'probe', busy: false, error: null };
-  renderQuickUnlock();
+  readDialog(id, 'probe');
 }
 
 function renderProbeDialog(el, tok) {
@@ -147,21 +158,20 @@ async function probeSubmit() {
   try {
     const res = await call('passkeys_probe', { token_id: tok.id, pin: pin || null, extra });
     if (quickUnlock?.run !== run) return;
-    const got = await call('read_contents', { token_id: tok.id }).catch(() => ({}));
+    const got = quickUnlock.stopping || !tokens.has(tok.id) ? {} : await fetchContents(tok);
     if (quickUnlock?.run !== run) return;
-    const accounts = res.found.reduce((n, f) => n + f.count, 0);
-    const parts = [t('probe.found', { n: accounts, sites: res.found.length }),
-      res.complete ? '' : t('probe.sum.stoppedShort'),
-      got.oath != null ? t('ql.got.oath', { n: got.oath }) : '', got.openpgp ? t('ql.got.pgp', { n: got.openpgp }) : '',
-      got.piv ? t('ql.got.piv', { n: got.piv }) : ''].filter(Boolean);
-    showToast(`${displayName(tok)}: ${parts.filter(Boolean).join(', ')}`, res.complete ? 'success' : 'info');
-    quickUnlock = null;
-    renderQuickUnlock();
+    const status = reportRead(tok, got, res, !!quickUnlock.stopping);
+    finishQuickUnlock(status);
     await loadHistory();
     render();
     if (selectedId === tok.id && activeTab === 'passkeys') renderPasskeys();
   } catch (e) {
     if (quickUnlock?.run !== run) return;
+    if (quickUnlock.stopping) {
+      finishQuickUnlock('cancelled');
+      showToast(errorMessage(e), 'error');
+      return;
+    }
     quickUnlock = { ...quickUnlock, busy: false, run: null, error: errorMessage(e) };
     renderQuickUnlock();
   }
@@ -228,11 +238,7 @@ async function quickUnlockUv() {
   try {
     const res = await call('unlock', { token_id: tok.id, method: 'uv', scope: 'read' });
     if (quickUnlock?.run !== run) return;   // a closed/replaced dialog no longer owns this result
-    markUnlocked(tok.id, res.ttl, 'read');
-    quickUnlock = null;
-    renderQuickUnlock();
-    await readContentsNow(tok);
-    if (selectedId === tok.id && ['passkeys', 'fingerprints', 'settings'].includes(activeTab)) loadManagement(tok);
+    await completeUnlock(tok, res.ttl);
   } catch (e) {
     if (quickUnlock?.run !== run) return;   // the user switched to the PIN or closed the dialog
     const code = e.data?.code;
@@ -251,11 +257,27 @@ function stopUnlockWait() {
   if (quickUnlock?.busy) call('unlock_cancel', { token_id: quickUnlock.id }).catch(() => {});
 }
 
-function closeQuickUnlock() {
+function finishQuickUnlock(status) {
   clearSecretInputs($('quick-unlock'));
-  stopUnlockWait();
+  quickUnlock?.finish?.(status);
   quickUnlock = null;
   renderQuickUnlock();
+}
+
+function closeQuickUnlock() {
+  if (quickUnlock?.mode === 'probe') {
+    if (quickUnlock.busy && !quickUnlock.stopping) call('passkeys_probe_cancel', { token_id: quickUnlock.id }).catch(() => {});
+  } else stopUnlockWait();
+  finishQuickUnlock('cancelled');
+}
+
+async function completeUnlock(tok, ttl) {
+  markUnlocked(tok.id, ttl, 'read');
+  // Close immediately, but resolve the caller's promise only after the read.
+  const reading = readContentsNow(tok);
+  finishQuickUnlock(reading);
+  await reading;
+  if (selectedId === tok.id && ['passkeys', 'fingerprints', 'settings'].includes(activeTab)) loadManagement(tok);
 }
 
 async function quickUnlockSubmit() {
@@ -270,11 +292,7 @@ async function quickUnlockSubmit() {
   try {
     const res = await call('unlock', { token_id: tok.id, pin, scope: 'read' });
     if (quickUnlock?.run !== run) return;
-    markUnlocked(tok.id, res.ttl, 'read');
-    quickUnlock = null;
-    renderQuickUnlock();
-    await readContentsNow(tok);
-    if (selectedId === tok.id && ['passkeys', 'fingerprints', 'settings'].includes(activeTab)) loadManagement(tok);
+    await completeUnlock(tok, res.ttl);
   } catch (e) {
     if (quickUnlock?.run !== run) {
       // The dialog was closed while the key checked the PIN. A wrong PIN has
@@ -299,9 +317,7 @@ async function quickLockToggle(id, forRead = false) {
     if (tok && selectedId === id) loadManagement(tok);
     return;
   }
-  const tok = tokens.get(id);
-  quickUnlock = { id, mode: 'pin', busy: false, error: null };
-  if (tok?.options?.uv === true) quickUnlockUv(); else renderQuickUnlock();
+  readDialog(id, 'pin');
 }
 
 async function unlockKey(method) {

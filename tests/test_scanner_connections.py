@@ -154,7 +154,7 @@ class ScannerConnectionTests(unittest.TestCase):
         current, busy = self.scanner._enumerate_devices()
         self.assertEqual(set(current), {self.descriptor.path, other.path})
         self.assertFalse(busy)
-        self.assertEqual(self.scanner._init_retry, {})
+        self.assertEqual(self.scanner._discovery_retry, {})
 
     def test_unplug_during_backoff_retires_record_and_allows_new_connection(self):
         self.enterContext(patch('keymelier_core.scanner.time.monotonic', return_value=100))

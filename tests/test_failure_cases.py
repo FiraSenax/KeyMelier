@@ -117,6 +117,44 @@ class KeyRemovedWhileReadingTests(unittest.TestCase):
         self.assertEqual((got["sites"], got["failed"], got["removed"]), (None, [], False))
         read.assert_not_called()
 
+    def test_unavailable_smart_card_preserves_known_inventory(self):
+        self.history.set_inventory(self.scanner.rec, "oath", [{"name": "saved"}])
+        before = self.history.get(self.history.list()[0]["key_id"])["inventory"]
+        cases = (({"expected_reader": True, "code": "no_card"}, ["reader"]),
+                 ({"code": "busy"}, ["reader"]), ({"code": "ambiguous_key"}, ["reader"]),
+                 ({"code": "no_card"}, []), ({}, []))
+        for flags, failed in cases:
+            with self.subTest(flags=flags), patch.object(self.svc, "card_apps", return_value={"apps": {}, **flags}):
+                got = self.read(lambda *_: {"rps": RPS})
+                self.assertEqual((got["sites"], got["failed"], got["removed"]), (1, failed, False))
+                self.assertIsNone(got["oath"])
+                self.assertEqual(self.history.list()[0]["inventory"], before)
+        with patch.object(self.svc, "card_apps", side_effect=OSError):
+            self.assertEqual(self.read(lambda *_: {"rps": RPS})["failed"], ["reader"])
+
+    def test_locked_oath_preserves_inventory_and_other_counts(self):
+        self.history.set_inventory(self.scanner.rec, "oath", [{"name": "saved"}])
+        before = self.history.get(self.history.list()[0]["key_id"])["inventory"]
+        self.svc.card_apps = lambda _: {"apps": {"oath": True, "piv": True}}
+        with patch.object(self.svc, "oath", return_value={"unlocked": False}), \
+                patch.object(self.svc, "oath_unlock") as unlock, \
+                patch.object(self.svc, "piv", return_value={"slots": []}):
+            got = self.read(lambda *_: {"rps": RPS})
+        unlock.assert_not_called()
+        self.assertEqual((got["sites"], got["oath"], got["piv"]), (1, None, 0))
+        self.assertEqual((got["failed"], got["locked"]), (["oath"], ["oath"]))
+        self.assertEqual(self.history.list()[0]["inventory"], before)
+
+    def test_unplug_after_successful_passkey_read_never_reports_full_success(self):
+        def unplugs(_):
+            self.scanner.present = False
+            return {"apps": {}}
+
+        for effect in (DeviceNotFound, unplugs):
+            with self.subTest(effect=effect), patch.object(self.svc, "card_apps", side_effect=effect):
+                got = self.read(lambda *_: {"rps": RPS})
+                self.assertEqual((got["sites"], got["removed"]), (1, True))
+
     def test_locked_passkeys_do_not_prevent_other_read_results(self):
         self.svc.card_apps = lambda token_id: {"apps": {"oath": True}}
         with patch.object(service_mod.auth, "is_unlocked", return_value=False), \

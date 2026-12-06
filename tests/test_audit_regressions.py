@@ -238,7 +238,7 @@ class AuditRegressions(unittest.TestCase):
 
     def test_ctap_session_prevents_polling(self):
         @contextmanager
-        def fake_device(_):
+        def fake_device(_, *, discovery=False):
             yield object()
         descriptor = SimpleNamespace(path=self.key.path, vid=self.key.vendor_id, pid=self.key.product_id,
                                      product_name=self.key.product_name, serial_number=self.key.serial_number)

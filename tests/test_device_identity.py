@@ -31,7 +31,7 @@ class DeviceIdentityTests(unittest.TestCase):
         patch('fido2.ctap2.Ctap2', return_value=self.ctap).start()
 
         @contextmanager
-        def hid_device(descriptor):
+        def hid_device(descriptor, *, discovery=False):
             yield self.device
 
         patch('keymelier_core.scanner._hid_device', hid_device).start()

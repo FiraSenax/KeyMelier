@@ -51,9 +51,12 @@ packages and release checks passed. The owner confirmed installed RC3 empty
 FEITIAN reads, the YubiKey 5.8.0 read-after-settings sequence, and removal with
 an open PIN dialog or during reading followed by reconnect/recovery. Remaining
 UV, in-flight authentication and platform coverage is recorded in HARDWARE_TESTS.md.
-RC4 preparation (6 December) adds selectable FIDO2 tests and PQC preview
-applet support. The source and device results are recorded in HARDWARE_TESTS.md.
-Signed package acceptance for the new changes is pending.
+The signed RC4 (6 December) passed the ML-DSA-44 function test on the PQC
+beta. Prolonged polling with two USB keys exposed a macOS resource leak.
+RC5 preparation includes its correction, bounded background discovery,
+clearer read results, cancellation of multi-key reads and separate results
+for each tested algorithm. See HARDWARE_TESTS.md for candidate-specific
+evidence and remaining checks.
 The application/package version remains
 1.8.9; the verified RC tag identifies
 the candidate. Publishing it does not approve a stable release or complete the
