@@ -20,6 +20,7 @@ let histConfirmForget = false;
 let dataStatus = null;    // freshness of advisories and FIDO metadata
 const cardApps = new Map(); // token id -> { oath, piv, openpgp, otp } available on the smart card
 const cardRetries = new Map();
+const cardWarning = new Map(); // id -> 'failed' or 'checking' after failed discovery of an advertised reader
 let mainView = 'key';     // 'key' | 'backup' | 'accounts'
 let appSettings = {};     // persisted settings (remember_sites, ...)
 let lostKid = null;       // key selected in the lost-key assistant
@@ -484,6 +485,8 @@ function renderCapabilities(token) {
   const icons = { full: '✓', partial: '◐', none: '–', unknown: '?' };
   el.classList.remove('hidden');
   const open = el.querySelector('details')?.open ? 'open' : '';
+  const warning = cardWarning.get(token.id);
+  const restoreFocus = !!el.querySelector('[data-retry-card]:focus');
   el.innerHTML = `<details ${open}><summary><h2>${escHtml(t('cap.title'))}</h2>
       <span class="check-score">${escHtml(t('cap.summary', { n: usable, total: caps.length }))}</span></summary>
     <ul class="cap-list">${caps.map(c => `<li class="cap-${c.state}">
@@ -492,6 +495,23 @@ function renderCapabilities(token) {
       <span class="cap-text">${escHtml(t(c.text))}</span></span></li>`).join('')}</ul>
     <p class="field-hint">${escHtml(t('cap.report'))} <button type="button" class="btn-link" data-url="https://github.com/FiraSenax/KeyMelier/issues/new?template=tested-with.yml">${escHtml(t('cap.reportLink'))}</button></p>
   </details>`;
+  if (warning) {
+    const checking = warning === 'checking';
+    const notice = document.createElement('div');
+    notice.className = 'callout warn';
+    const message = document.createElement('span');
+    message.setAttribute('role', 'status');
+    message.textContent = t('err.no_card');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn-link';
+    retry.dataset.retryCard = token.id;
+    retry.setAttribute('aria-disabled', String(checking));
+    retry.textContent = t(checking ? 'mg.loading' : 'pin.retry');
+    notice.append(message, retry);
+    el.prepend(notice);
+  }
+  if (restoreFocus) (el.querySelector('[data-retry-card]') || el.querySelector('summary')).focus({ preventScroll: true });
 }
 
 function renderSecurityCheck(token) {
@@ -911,19 +931,33 @@ function selectHistory(kid) {
   switchTab(activeTab);
 }
 
-async function loadCardApps(token) {
-  if (!token || token.offline || cardApps.has(token.id)) return;
-  cardApps.set(token.id, {});
+async function loadCardApps(token, expected = false) {
+  if (!token || token.offline || !tokens.has(token.id) || cardApps.has(token.id)) return;
+  const pending = {};
+  cardApps.set(token.id, pending);
+  let apps = {};
+  let unavailable = expected || cardWarning.has(token.id);
   let retry = false;
   try {
     const res = await call('card_apps', { token_id: token.id });
-    cardApps.set(token.id, res.apps || {});
+    apps = res.apps || {};
+    unavailable = res.expected_reader === true && res.code != null;
     retry = res.reader && res.code != null;  // interface exists but was busy
   } catch { retry = true; }
+  if (!tokens.has(token.id) || cardApps.get(token.id) !== pending) return;
+  cardApps.set(token.id, apps);
   const tries = (cardRetries.get(token.id) || 0) + 1;
   cardRetries.set(token.id, tries);
   if (retry && tries <= 3) {
-    setTimeout(() => { cardApps.delete(token.id); if (selectedId === token.id) render(); else loadCardApps(token); }, 4000);
+    setTimeout(() => {
+      if (!tokens.has(token.id) || cardApps.get(token.id) !== apps) return;
+      cardApps.delete(token.id);
+      loadCardApps(tokens.get(token.id), unavailable);
+    }, 4000);
+  } else if (unavailable) {
+    cardWarning.set(token.id, 'failed');
+  } else {
+    cardWarning.delete(token.id);
   }
   if (selectedId === token.id) render(); else renderSidebar();
 }
@@ -1391,6 +1425,7 @@ function onTokenDisconnected(data) {
   if (quickUnlock?.id === data.id) { clearSecretInputs($('quick-unlock')); quickUnlock = null; renderQuickUnlock(); }
   cardApps.delete(data.id);
   cardRetries.delete(data.id);
+  cardWarning.delete(data.id);
   const token = tokens.get(data.id);
   tokens.delete(data.id);
   const wasSelected = selectedId === data.id;
@@ -1723,6 +1758,12 @@ function init() {
     if (ev.target.closest('[data-view="accounts"]')) showAccountsView();
   });
   $('caps').addEventListener('click', ev => {
+    if (ev.target.closest('[data-retry-card]')?.dataset.retryCard === selectedId && cardWarning.get(selectedId) === 'failed') {
+      cardWarning.set(selectedId, 'checking');
+      cardRetries.delete(selectedId);
+      cardApps.delete(selectedId);
+      render();
+    }
     const link = ev.target.closest('[data-url]');
     if (link) window.pywebview?.api?.open_url(link.dataset.url);
   });
