@@ -2,7 +2,7 @@
 
 *The sommelier for your security keys.*
 
-Website: https://firasenax.github.io/KeyMelier/
+[Project overview](https://frank.cloud/projects/keymelier) · [Downloads and documentation](https://firasenax.github.io/KeyMelier/)
 
 KeyMelier is a desktop app (macOS, Windows and Linux) that **checks, rates and keeps track of your security keys** – across vendors. Managing a PIN or deleting a passkey is something Chrome can do too; KeyMelier answers the questions around it:
 
