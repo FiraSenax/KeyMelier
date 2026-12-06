@@ -102,6 +102,18 @@ class ControlledBuildTests(unittest.TestCase):
                 'sdist={url="https://example.org/library.tar.gz",hash="sha256:' + 'b'*64 + '",size=10}\n')
             self.assertEqual(license_inputs.source_pins(root)['new-dependency']['version'], '2.0')
 
+    def test_split_webengine_and_pdf_require_matching_wheels_and_sources(self):
+        wheels = license_inputs.QT_WHEELS
+        pins = json.loads((ROOT / "packaging/linux-sources.json").read_text())
+        engine = next(name for name in pins if name.startswith("qtwebengine-"))
+        check = license_inputs.qt_source_problems
+        self.assertEqual(check(wheels, pins), [])
+        for name in ("pyside6-webengine", "pyside6-pdf"):
+            self.assertTrue(check({**wheels, name: wheels["pyside6"]}, pins))
+        self.assertTrue(check(wheels, {**pins, engine: {"version": wheels["pyside6-webengine"]}}))
+        del pins[engine]
+        self.assertTrue(check(wheels, pins))
+
     def test_upgrade_gate_rejects_stale_overrides_sources_and_notices(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

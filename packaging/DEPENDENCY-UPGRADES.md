@@ -210,3 +210,30 @@ verified against the signed checksums. APT uses `--only-upgrade` for this list.
 Build prerequisites keep their existing installation step. Refresh the list
 from reviewed SBOMs when the bundled libraries change. The actual discovered
 packages still determine the required sources, hashes and license evidence.
+
+## Linux Qt review for 1.8.9 RC5 (2026-12-06)
+
+PySide6 6.12.1 includes the Qt Network correction for
+[CVE-2026-116337](https://www.qt.io/blog/security-issue-cve-2026-116337).
+Qt rates it low. We have no observation of this issue affecting KeyMelier.
+The update preserves the Python 3.11–3.14 range and both Linux wheel
+platforms (manylinux 2.34 x86_64 and 2.39 aarch64). The other desktop
+platforms keep their native web views.
+
+The [PySide6 meta-package](https://pypi.org/project/PySide6/6.12.1/)
+now selects WebEngine and PDF wheels at 6.12.1.140. Both correspond to the
+[Qt WebEngine 6.140.0 source archive](https://download.qt.io/official_releases/qtwebengine/6.140/6.140.0/src/).
+The remaining modules and bindings use the 6.12.1 sources. The checked x86_64
+WebEngine binary and the [upstream version record](https://github.com/qt/qtwebengine/blob/v6.140.0/CHROMIUM_VERSION)
+identify the Chromium security patch level as 157.0.8103.50. All three
+[Qt 6.140 patches for CVE-2026-124750](https://download.qt.io/official_releases/qtwebengine/6.140/)
+were already present in the downloaded source, verified by checking each
+patch in reverse against the six corresponding files.
+
+All eight source archives matched Qt's SHA-256 sidecars. The six Linux x86_64
+wheels matched the lock hashes and declare the same SPDX license alternatives
+as the previous bindings. Distribution continues to collect original upstream
+notices and supply the source archives. The source check now validates the
+separate wheel and module versions in the lock and during packaging. Check
+startup, Qt library replacement, notices, SBOM and distribution compatibility
+on both Linux architectures before inclusion in a release.

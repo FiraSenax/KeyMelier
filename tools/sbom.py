@@ -66,6 +66,8 @@ SPDX_OVERRIDES = {
     "pyside6": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
     "pyside6-essentials": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",   # METADATA License field
     "pyside6-addons": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+    "pyside6-pdf": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+    "pyside6-webengine": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
     "shiboken6": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
 }
 # Unambiguous license classifiers
