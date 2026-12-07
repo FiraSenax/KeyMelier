@@ -10,7 +10,7 @@ dependencies = [
   "cryptography==50.0.2",
   "pyOpenSSL==26.4.0",
   "keyring==25.7.0",
-  "zxing-cpp==3.2.0.post1",
+  "zxing-cpp==3.2.1",
   "pillow==13.0.0",
   # The meta-package pins the matching split WebEngine and PDF wheels.
   # Linux: Qt web view (LGPL, self-contained in the AppImage)
@@ -25,14 +25,14 @@ build = [
     # zxing-cpp is rebuilt with these exact inputs; no opaque nanobind wheel copy.
     "nanobind==3.1.0",
     "scikit-build-core==1.1.2",
-    "cmake==4.4.5",
+    "cmake==4.5.1",
     "ninja==1.13.2",
     "wheel==0.48.0",
 ]
 quality = [
     "ruff==0.17.6",
     "PyYAML==6.0.3",
-    "uv==0.13.10",
+    "uv==0.13.13",
 ]
 
 # Correctness checks, without imposing a bulk formatting rewrite.
